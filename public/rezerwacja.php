@@ -62,10 +62,10 @@ $inspektorzy = db()->prepare(
      FROM inspector_services isv
      JOIN inspectors i ON i.id = isv.inspector_id AND i.is_active = 1
      JOIN users u ON u.id = i.user_id AND u.is_active = 1
-     WHERE isv.service_id = :id AND isv.is_active = 1
+     WHERE isv.service_id = :id AND isv.is_active = 1 AND i.user_id <> :klient
      ORDER BY u.last_name'
 );
-$inspektorzy->execute(['id' => $uslugaId]);
+$inspektorzy->execute(['id' => $uslugaId, 'klient' => $klientId]);
 $inspektorzy = $inspektorzy->fetchAll();
 
 $inspektorId = $przekladana !== null
