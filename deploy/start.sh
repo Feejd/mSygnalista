@@ -6,13 +6,13 @@ set -e
 # przerwać skrypt (set -e), przez co kontener od razu się wyłączał.
 exec >> /var/log/msygnalista-start.log 2>&1
 
-# Gdy start się nie uda, zamiast wyłączać kontener pokaż log startu
-# (strona i tak jest za bramką z kodem dostępu).
+# Gdy start się nie uda, kontener się nie wyłącza, tylko pokazuje ogólny komunikat.
+# Szczegóły zostają w /var/log/msygnalista-start.log w kontenerze (nie publikujemy logów bazy).
 awaria() {
     echo "[start] blad uruchamiania"
     tail -40 /var/log/mysql/error.log 2>/dev/null || true
     mkdir -p /awaria
-    printf '<?php header("Content-Type: text/plain; charset=utf-8"); readfile("/var/log/msygnalista-start.log");' > /awaria/index.php
+    printf '<?php http_response_code(503); header("Content-Type: text/plain; charset=utf-8"); echo "mSygnalista: serwis chwilowo niedostepny.";' > /awaria/index.php
     exec php -S 0.0.0.0:80 -t /awaria
 }
 trap awaria EXIT
