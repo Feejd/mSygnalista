@@ -63,14 +63,15 @@ function pobierzKomunikaty(): array
 function bladStrony(int $kod, string $tresc): never
 {
     http_response_code($kod);
-    $tytul = 'Błąd ' . $kod;
+    $naglowekBledu = 'Błąd ' . $kod;
+    $tytul = $naglowekBledu;
     require __DIR__ . '/header.php';
     ?>
     <section class="bg-white border border-gray-200 rounded-3xl p-6 sm:p-8 shadow-sm max-w-md mx-auto text-center">
         <div class="w-14 h-14 rounded-2xl bg-red-50 text-mobiRed flex items-center justify-center mx-auto mb-4">
             <i aria-hidden="true" class="fa-solid fa-lock text-2xl"></i>
         </div>
-        <h1 class="text-xl font-extrabold text-gray-900 mb-2"><?= e($tytul) ?></h1>
+        <h1 class="text-xl font-extrabold text-gray-900 mb-2"><?= e($naglowekBledu) ?></h1>
         <p class="text-sm text-mobiTextMuted mb-6"><?= e($tresc) ?></p>
         <a href="<?= e(url('index.php')) ?>" class="inline-flex items-center gap-2 bg-mobiRed hover:bg-mobiRedDark text-white font-semibold px-5 py-3 rounded-xl text-sm transition">
             <i aria-hidden="true" class="fa-solid fa-house"></i> Strona główna
