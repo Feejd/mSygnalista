@@ -235,9 +235,10 @@ function zmienStatusRezerwacji(int $id, string $nowy, string $powod): ?string
     $pdo->beginTransaction();
 
     // FOR UPDATE - dwie osoby nie zmienią statusu tej samej wizyty jednocześnie
-    $zapytanie = $pdo->prepare('SELECT status_code FROM reservations WHERE id = :id FOR UPDATE');
+    $zapytanie = $pdo->prepare('SELECT status_code, starts_at FROM reservations WHERE id = :id FOR UPDATE');
     $zapytanie->execute(['id' => $id]);
-    $obecny = $zapytanie->fetchColumn();
+    $wizyta = $zapytanie->fetch();
+    $obecny = $wizyta['status_code'] ?? false;
 
     if ($obecny === false) {
         $pdo->rollBack();
@@ -247,6 +248,17 @@ function zmienStatusRezerwacji(int $id, string $nowy, string $powod): ?string
         $pdo->rollBack();
         return 'Nie można zmienić statusu z „' . STATUSY_REZERWACJI[$obecny] . '” na „'
             . (STATUSY_REZERWACJI[$nowy] ?? $nowy) . '”.';
+    }
+
+    // ta sama reguła dla inspektora i administratora
+    $rozpoczeta = strtotime($wizyta['starts_at']) <= time();
+    if ($nowy === 'completed' && !$rozpoczeta) {
+        $pdo->rollBack();
+        return 'Wizytę można oznaczyć jako zrealizowaną dopiero po jej rozpoczęciu.';
+    }
+    if ($nowy === 'confirmed' && $rozpoczeta) {
+        $pdo->rollBack();
+        return 'Nie można potwierdzić wizyty, której termin już minął. Możesz ją anulować.';
     }
 
     $pdo->prepare(

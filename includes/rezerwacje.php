@@ -302,12 +302,16 @@ function wizytyInspektora(int $inspektorId, string $widok, int $limit = 100, int
     return $zapytanie->fetchAll();
 }
 
-// Inspektor może oznaczyć wizytę jako zrealizowaną dopiero, gdy się zaczęła.
-function dozwoloneStatusyInspektora(array $wizyta): array
+// Statusy, które da się teraz ustawić (zrealizowana dopiero po rozpoczęciu,
+// potwierdzenie tylko przed terminem) - tak samo sprawdza zmienStatusRezerwacji().
+function dozwoloneStatusy(array $wizyta): array
 {
     $mozliwe = PRZEJSCIA_STATUSOW[$wizyta['status_code']] ?? [];
-    if (strtotime($wizyta['starts_at']) > time()) {
-        $mozliwe = array_values(array_diff($mozliwe, ['completed']));
-    }
-    return $mozliwe;
+    $rozpoczeta = strtotime($wizyta['starts_at']) <= time();
+
+    return array_values(array_filter($mozliwe, fn ($s) => match ($s) {
+        'completed' => $rozpoczeta,
+        'confirmed' => !$rozpoczeta,
+        default => true,
+    }));
 }
