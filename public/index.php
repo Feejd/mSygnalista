@@ -5,7 +5,7 @@ require __DIR__ . '/../includes/header.php';
     <div class="bg-white border border-gray-200/80 rounded-3xl p-6 mb-6 shadow-sm relative overflow-hidden">
         <div class="absolute right-0 top-0 w-32 h-32 bg-red-50 rounded-full blur-2xl pointer-events-none"></div>
         <div class="relative z-10">
-            <h2 class="text-2xl sm:text-3xl font-extrabold text-gray-900 mb-2">Spełniaj z nami obowiązek obywatelski jeszcze prościej niż kiedykolwiek.</h2>
+            <h1 class="text-2xl sm:text-3xl font-extrabold text-gray-900 mb-2">Spełniaj z nami obowiązek obywatelski jeszcze prościej niż kiedykolwiek.</h1>
             <div class="flex flex-wrap gap-3">
                 <a href="zgloszenie.php" class="bg-mobiRed hover:bg-mobiRedDark text-white font-semibold px-5 py-3 rounded-2xl shadow-md shadow-red-600/20 transition flex items-center space-x-2 text-sm">
                     <i aria-hidden="true" class="fa-solid fa-triangle-exclamation"></i>

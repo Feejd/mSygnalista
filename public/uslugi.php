@@ -28,11 +28,11 @@ $uslugi = aktywneUslugi($wybranaKategoria);
 $tytul = 'Konsultacje';
 require __DIR__ . '/../includes/header.php';
 ?>
-    <a href="index.php" class="inline-flex items-center gap-2 text-sm text-mobiRed font-semibold mb-6">
+    <a href="<?= e(url('index.php')) ?>" class="inline-flex items-center gap-2 text-sm text-mobiRed font-semibold mb-6">
         <i aria-hidden="true" class="fa-solid fa-arrow-left"></i> Strona główna
     </a>
 
-    <h2 class="text-2xl sm:text-3xl font-extrabold text-gray-900 mb-2">Konsultacje</h2>
+    <h1 class="text-2xl sm:text-3xl font-extrabold text-gray-900 mb-2">Konsultacje</h1>
     <p class="text-mobiTextMuted mb-6">Sprawdź zakres i czas trwania konsultacji.</p>
 
     <nav class="flex flex-wrap gap-2 mb-6" aria-label="Kategorie">

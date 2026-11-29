@@ -15,7 +15,7 @@ if ($inspektor !== null && maRole(ROLA_INSPEKTOR)) {
     $zapytanie = db()->prepare(
         "SELECT
             SUM(DATE(starts_at) = CURDATE() AND status_code IN ('pending', 'confirmed')) AS dzisiaj,
-            SUM(status_code = 'pending' AND starts_at >= NOW()) AS do_potwierdzenia,
+            SUM(status_code = 'pending' AND starts_at >= CURDATE() + INTERVAL 1 DAY) AS do_potwierdzenia,
             SUM(starts_at >= CURDATE() + INTERVAL 1 DAY AND starts_at < CURDATE() + INTERVAL 8 DAY
                 AND status_code IN ('pending', 'confirmed')) AS tydzien
          FROM reservations WHERE inspector_id = :id"
@@ -45,7 +45,7 @@ require __DIR__ . '/../../includes/header.php';
     <div class="grid grid-cols-3 gap-3 sm:gap-4 mb-6">
         <?php foreach ([
             ['Dzisiaj', $liczby['dzisiaj'], 'inspektor/rezerwacje.php?widok=dzis'],
-            ['Do potwierdzenia', $liczby['do_potwierdzenia'], 'inspektor/rezerwacje.php?widok=przyszle'],
+            ['Do potwierdzenia (od jutra)', $liczby['do_potwierdzenia'], 'inspektor/rezerwacje.php?widok=przyszle'],
             ['Najbliższe 7 dni', $liczby['tydzien'], 'inspektor/rezerwacje.php?widok=przyszle'],
         ] as [$nazwa, $liczba, $link]): ?>
             <a href="<?= e(url($link)) ?>" class="bg-white border border-gray-200 hover:border-gray-300 rounded-3xl p-4 sm:p-5 shadow-sm">
