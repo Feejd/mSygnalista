@@ -1,11 +1,17 @@
 <?php
+function konfiguracja(): array
+{
+    static $config = null;
+    return $config ??= require __DIR__ . '/../config/config.php';
+}
+
 // Jedno połączenie PDO na całe żądanie.
 function db(): PDO
 {
     static $pdo = null;
 
     if ($pdo === null) {
-        $config = require __DIR__ . '/../config/config.php';
+        $config = konfiguracja();
 
         $pdo = new PDO(
             'mysql:host=' . $config['host'] . ';port=' . $config['port']

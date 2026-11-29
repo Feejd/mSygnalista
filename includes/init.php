@@ -26,6 +26,8 @@ unset($publicDir, $skrypt, $wzgledna, $scriptName);
 // Sesja: ciasteczko tylko dla HTTP, bez dostępu z JS, odrzucanie nieznanych identyfikatorów.
 ini_set('session.use_strict_mode', '1');
 ini_set('session.use_only_cookies', '1');
+// sesja na serwerze żyje co najmniej tyle, co limit bezczynności w aplikacji (30 min)
+ini_set('session.gc_maxlifetime', '1800');
 session_name('msygnalista');
 session_set_cookie_params([
     'lifetime' => 0,

@@ -256,3 +256,36 @@ function zmienStatusRezerwacji(int $id, string $nowy, string $powod): ?string
 
     return null;
 }
+
+// --- Limity bez zapisywania IP ---
+
+// Jednodniowy skrót adresu IP. Bez sekretu z config.php nie da się go odwrócić
+// przez sprawdzenie wszystkich adresów, a następnego dnia ten sam adres ma inny skrót.
+function kluczLimitu(): string
+{
+    $config = konfiguracja();
+    $sekret = $config['sekret'] ?? hash('sha256', $config['password'] . $config['database']);
+    return hash_hmac('sha256', ($_SERVER['REMOTE_ADDR'] ?? '') . '|' . date('Y-m-d'), $sekret, true);
+}
+
+function przekroczonyLimit(string $akcja, int $maks, int $sekund): bool
+{
+    $zapytanie = db()->prepare(
+        'SELECT COUNT(*) FROM rate_limits
+         WHERE action_code = :akcja AND key_hash = :klucz AND created_at > NOW() - INTERVAL ' . $sekund . ' SECOND'
+    );
+    $zapytanie->execute(['akcja' => $akcja, 'klucz' => kluczLimitu()]);
+    return (int) $zapytanie->fetchColumn() >= $maks;
+}
+
+function zapiszLimit(string $akcja): void
+{
+    db()->prepare('INSERT INTO rate_limits (action_code, key_hash) VALUES (:akcja, :klucz)')
+        ->execute(['akcja' => $akcja, 'klucz' => kluczLimitu()]);
+
+    // co jakiś czas sprzątanie starych wpisów (także prób logowania sprzed miesiąca)
+    if (random_int(1, 50) === 1) {
+        db()->exec('DELETE FROM rate_limits WHERE created_at < NOW() - INTERVAL 1 DAY');
+        db()->exec('DELETE FROM login_attempts WHERE attempted_at < NOW() - INTERVAL 30 DAY');
+    }
+}

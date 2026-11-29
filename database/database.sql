@@ -63,6 +63,17 @@ CREATE TABLE login_attempts (
                               CHECK (was_successful IN (0,1))
 ) ENGINE=InnoDB;
 
+-- Limity anonimowych akcji (zgłoszenia, sprawdzanie statusu). Zamiast IP trzymamy
+-- jednodniowy skrót HMAC(IP + data), a wpisy starsze niż doba są kasowane.
+CREATE TABLE rate_limits (
+                           id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                           action_code VARCHAR(30) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+                           key_hash BINARY(32) NOT NULL,
+                           created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                           KEY idx_rate_limit (action_code, key_hash, created_at),
+                           KEY idx_rate_limit_age (created_at)
+) ENGINE=InnoDB;
+
 CREATE TABLE inspectors (
                           id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
                           user_id BIGINT UNSIGNED NOT NULL UNIQUE,

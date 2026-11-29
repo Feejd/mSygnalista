@@ -39,6 +39,7 @@ echo "[start] MariaDB działa"
 
 if [ ! -f /var/www/html/config/config.php ]; then
     HASLO=$(php -r 'echo bin2hex(random_bytes(16));')
+    SEKRET=$(php -r 'echo bin2hex(random_bytes(32));')
 
     if ! mysql -e "USE msygnalista" 2>/dev/null; then
         mysql < /var/www/html/database/database.sql
@@ -56,6 +57,7 @@ return [
     'database' => 'msygnalista',
     'username' => 'msygnalista',
     'password' => '$HASLO',
+    'sekret' => '$SEKRET',
 ];
 CFG
     chown root:www-data /var/www/html/config/config.php
