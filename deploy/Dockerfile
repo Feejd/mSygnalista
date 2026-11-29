@@ -16,7 +16,7 @@ RUN printf 'upload_max_filesize=10M\npost_max_size=35M\nmax_file_uploads=5\nexpo
 ENV APACHE_DOCUMENT_ROOT=/var/www/html/public
 RUN sed -ri 's!/var/www/html!${APACHE_DOCUMENT_ROOT}!g' /etc/apache2/sites-available/*.conf
 
-COPY deploy/apache-msygnalista.conf /etc/apache2/conf-enabled/msygnalista.conf
+COPY deploy/apache-msygnalista.conf /etc/apache2/conf-enabled/zz-msygnalista.conf
 COPY deploy/start.sh /usr/local/bin/start.sh
 
 COPY config/config.example.php /var/www/html/config/config.example.php
