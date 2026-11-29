@@ -1,0 +1,12 @@
+{
+  "name": "msygnalista",
+  "private": true,
+  "description": "Narzędzia deweloperskie - aplikacja działa na samym PHP, Node potrzebny tylko do przebudowy CSS.",
+  "scripts": {
+    "css": "tailwindcss -c tailwind/tailwind.config.js -i tailwind/input.css -o public/assets/css/tailwind.css --minify",
+    "css:watch": "tailwindcss -c tailwind/tailwind.config.js -i tailwind/input.css -o public/assets/css/tailwind.css --watch"
+  },
+  "devDependencies": {
+    "tailwindcss": "3.4.17"
+  }
+}
