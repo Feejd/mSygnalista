@@ -60,7 +60,11 @@ function sprawdzZalaczniki(array $pliki): array
     }
 
     foreach ($pliki['name'] as $i => $nazwa) {
-        $kod = $pliki['error'][$i] ?? UPLOAD_ERR_NO_FILE;
+        // pole o nazwie np. zalaczniki[0][] daje tablice zamiast tekstu - pomijamy
+        if (!is_string($nazwa) || !is_string($pliki['tmp_name'][$i] ?? null) || !is_int($pliki['error'][$i] ?? null)) {
+            continue;
+        }
+        $kod = $pliki['error'][$i];
         if ($kod === UPLOAD_ERR_NO_FILE) {
             continue;
         }
