@@ -14,6 +14,7 @@ const GRUPY_AKCJI = [
     'schedule' => 'Grafik',
     'absence' => 'Nieobecności',
     'reservation' => 'Rezerwacje',
+    'user' => 'Konta',
     'report' => 'Zgłoszenia',
 ];
 

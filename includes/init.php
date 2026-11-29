@@ -26,6 +26,8 @@ unset($publicDir, $skrypt, $wzgledna, $scriptName);
 // Sesja: ciasteczko tylko dla HTTP, bez dostępu z JS, odrzucanie nieznanych identyfikatorów.
 ini_set('session.use_strict_mode', '1');
 ini_set('session.use_only_cookies', '1');
+// sesja na serwerze żyje co najmniej tyle, co limit bezczynności w aplikacji (30 min)
+ini_set('session.gc_maxlifetime', '1800');
 session_name('msygnalista');
 session_set_cookie_params([
     'lifetime' => 0,
@@ -39,6 +41,19 @@ session_start();
 header('X-Content-Type-Options: nosniff');
 header('X-Frame-Options: DENY');
 header('Referrer-Policy: same-origin');
+header('Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()');
+header('Cross-Origin-Opener-Policy: same-origin');
+
+// CSP: skrypty tylko z naszego serwera (bez inline), CSS i fonty dodatkowo z cdnjs (Font Awesome).
+// style-src-attr dla wysokości słupków wykresu w panelu admina.
+header("Content-Security-Policy: default-src 'self'; script-src 'self'; "
+    . "style-src 'self' https://cdnjs.cloudflare.com; style-src-attr 'unsafe-inline'; "
+    . "font-src 'self' https://cdnjs.cloudflare.com; img-src 'self' data:; connect-src 'self'; "
+    . "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'");
+
+if (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') {
+    header('Strict-Transport-Security: max-age=31536000');
+}
 
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/functions.php';

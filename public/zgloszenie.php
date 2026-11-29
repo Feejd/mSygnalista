@@ -4,8 +4,11 @@ require_once __DIR__ . '/../includes/zgloszenia.php';
 header('Cache-Control: no-store');
 
 // Zgłoszenie nie wymaga konta. Nie zapisujemy IP ani danych zgłaszającego.
+// Limity liczone są po jednodniowym skrócie IP (rate_limits), a nie w sesji,
+// więc w sesji zalogowanej osoby nie zostaje ślad, że coś zgłaszała.
 
-const ODSTEP_MIEDZY_ZGLOSZENIAMI = 60; // sekund, prosta ochrona przed zalewem zgłoszeń
+const ZGLOSZEN_NA_GODZINE = 3;
+const MIN_WOLNEGO_MIEJSCA = 500 * 1024 * 1024; // poniżej tego nie przyjmujemy załączników
 
 $kategorie = db()->query('SELECT id, name, description FROM report_categories WHERE is_active = 1 ORDER BY name')->fetchAll();
 $idKategorii = array_map('intval', array_column($kategorie, 'id'));
@@ -19,23 +22,25 @@ $nowyToken = $_SESSION['nowy_token'] ?? null;
 unset($_SESSION['nowy_token']);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    // wpisany tekst zostaje w formularzu także przy błędzie sesji - opis mógł powstawać długo
+    $dane = [
+        'kategoria' => pole('kategoria'),
+        'tytul' => pole('tytul'),
+        'opis' => pole('opis'),
+        'kiedy' => pole('kiedy'),
+        'gdzie' => pole('gdzie'),
+    ];
+
     // przy zbyt dużym pliku PHP odrzuca całe żądanie i $_POST jest pusty
     if (empty($_POST) && (int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) {
         $bledy['formularz'] = 'Przesłane pliki są za duże. Każdy plik może mieć najwyżej 10 MB.';
     } elseif (!csrfPoprawny()) {
         http_response_code(403);
-        $bledy['formularz'] = 'Sesja formularza wygasła. Odśwież stronę i spróbuj ponownie.';
-    } elseif (time() - ($_SESSION['ostatnie_zgloszenie'] ?? 0) < ODSTEP_MIEDZY_ZGLOSZENIAMI) {
-        $bledy['formularz'] = 'Wysłano już zgłoszenie przed chwilą. Poczekaj minutę przed kolejnym.';
+        $bledy['formularz'] = 'Sesja formularza wygasła. Twój tekst został zachowany - wyślij formularz jeszcze raz.';
+    } elseif (przekroczonyLimit('zgloszenie', ZGLOSZEN_NA_GODZINE, 3600)) {
+        http_response_code(429);
+        $bledy['formularz'] = 'Z tej sieci wysłano już kilka zgłoszeń w ostatniej godzinie. Spróbuj ponownie później.';
     } else {
-        $dane = [
-            'kategoria' => pole('kategoria'),
-            'tytul' => pole('tytul'),
-            'opis' => pole('opis'),
-            'kiedy' => pole('kiedy'),
-            'gdzie' => pole('gdzie'),
-        ];
-
         $kategoriaId = filter_var($dane['kategoria'], FILTER_VALIDATE_INT);
         if (!in_array($kategoriaId, $idKategorii, true)) {
             $bledy['kategoria'] = 'Wybierz rodzaj sprawy.';
@@ -62,12 +67,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         [$zalaczniki, $bledyPlikow] = sprawdzZalaczniki($_FILES['zalaczniki'] ?? []);
 
+        if ($zalaczniki && (int) @disk_free_space(ZALACZNIKI_KATALOG) < MIN_WOLNEGO_MIEJSCA) {
+            error_log('Za mało miejsca na załączniki zgłoszeń');
+            $bledyPlikow[] = 'Chwilowo nie możemy przyjąć załączników. Wyślij zgłoszenie bez plików albo spróbuj później.';
+        }
+
         if (!$bledy && !$bledyPlikow) {
             $token = zapiszZgloszenie(
                 ['kategoria' => $kategoriaId, 'tytul' => $dane['tytul'], 'opis' => $dane['opis'], 'kiedy' => $kiedy, 'gdzie' => $dane['gdzie']],
                 $zalaczniki
             );
-            $_SESSION['ostatnie_zgloszenie'] = time();
+            zapiszLimit('zgloszenie');
             $_SESSION['nowy_token'] = $token;
             przekieruj('zgloszenie.php');
         }

@@ -25,16 +25,19 @@ function aktualnyUzytkownik(): ?array
     }
 
     $zapytanie = db()->prepare(
-        'SELECT id, first_name, last_name, email, phone, is_active, created_at
+        'SELECT id, first_name, last_name, email, phone, is_active, created_at, password_hash
          FROM users WHERE id = :id LIMIT 1'
     );
     $zapytanie->execute(['id' => $id]);
     $wiersz = $zapytanie->fetch();
 
-    if (!$wiersz || (int) $wiersz['is_active'] !== 1) {
+    // zmiana hasła (np. na innym urządzeniu) unieważnia wszystkie starsze sesje
+    if (!$wiersz || (int) $wiersz['is_active'] !== 1
+        || !hash_equals($_SESSION['odcisk_hasla'] ?? '', odciskHasla($wiersz['password_hash']))) {
         wylogujUzytkownika();
         return null;
     }
+    unset($wiersz['password_hash']);
 
     $role = db()->prepare(
         'SELECT r.code FROM roles r JOIN user_roles ur ON ur.role_id = r.id WHERE ur.user_id = :id'
@@ -86,11 +89,25 @@ function panelUzytkownika(): string
     return 'konto/profil.php';
 }
 
+// Skrót hasha hasła trzymany w sesji - samego hasha do sesji nie wkładamy.
+function odciskHasla(string $hash): string
+{
+    return hash_hmac('sha256', $hash, 'msygnalista-sesja');
+}
+
+function zapamietajOdciskHasla(int $id): void
+{
+    $zapytanie = db()->prepare('SELECT password_hash FROM users WHERE id = :id');
+    $zapytanie->execute(['id' => $id]);
+    $_SESSION['odcisk_hasla'] = odciskHasla((string) $zapytanie->fetchColumn());
+}
+
 function zalogujUzytkownika(int $id): void
 {
     session_regenerate_id(true);
     $_SESSION = [];
     $_SESSION['user_id'] = $id;
+    zapamietajOdciskHasla($id);
     $_SESSION['ostatnia_aktywnosc'] = time();
     $_SESSION['odnowienie_id'] = time();
     csrfToken();

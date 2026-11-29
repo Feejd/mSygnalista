@@ -173,7 +173,7 @@ function wolneGodziny(int $inspektorId, string $data, int $czasTrwania, ?int $kl
 function uslugaUInspektora(int $uslugaId, int $inspektorId): ?array
 {
     $zapytanie = db()->prepare(
-        'SELECT s.id, s.name, s.duration_minutes, s.price, u.first_name, u.last_name, i.institution
+        'SELECT s.id, s.name, s.duration_minutes, s.price, u.first_name, u.last_name, i.institution, i.user_id
          FROM services s
          JOIN service_categories c ON c.id = s.category_id AND c.is_active = 1
          JOIN inspector_services isv ON isv.service_id = s.id AND isv.is_active = 1
@@ -200,6 +200,10 @@ function zarezerwuj(int $klientId, int $uslugaId, int $inspektorId, string $data
         $pdo->prepare('SELECT id FROM users WHERE id = :id FOR UPDATE')->execute(['id' => $klientId]);
 
         $usluga = uslugaUInspektora($uslugaId, $inspektorId);
+        if ($usluga !== null && (int) $usluga['user_id'] === $klientId) {
+            $pdo->rollBack();
+            return [null, 'Nie możesz umówić wizyty u samego siebie.'];
+        }
         if ($usluga === null) {
             $pdo->rollBack();
             return [null, 'Ta usługa nie jest już dostępna u wybranego inspektora.'];
@@ -302,12 +306,16 @@ function wizytyInspektora(int $inspektorId, string $widok, int $limit = 100, int
     return $zapytanie->fetchAll();
 }
 
-// Inspektor może oznaczyć wizytę jako zrealizowaną dopiero, gdy się zaczęła.
-function dozwoloneStatusyInspektora(array $wizyta): array
+// Statusy, które da się teraz ustawić (zrealizowana dopiero po rozpoczęciu,
+// potwierdzenie tylko przed terminem) - tak samo sprawdza zmienStatusRezerwacji().
+function dozwoloneStatusy(array $wizyta): array
 {
     $mozliwe = PRZEJSCIA_STATUSOW[$wizyta['status_code']] ?? [];
-    if (strtotime($wizyta['starts_at']) > time()) {
-        $mozliwe = array_values(array_diff($mozliwe, ['completed']));
-    }
-    return $mozliwe;
+    $rozpoczeta = strtotime($wizyta['starts_at']) <= time();
+
+    return array_values(array_filter($mozliwe, fn ($s) => match ($s) {
+        'completed' => $rozpoczeta,
+        'confirmed' => !$rozpoczeta,
+        default => true,
+    }));
 }

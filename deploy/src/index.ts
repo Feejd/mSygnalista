@@ -81,22 +81,14 @@ export default {
     const url = new URL(request.url);
     const poprawneCiastko = await sha256("msygnalista:" + env.KOD_DOSTEPU);
 
-    // sprawdzenie, czy aplikacja w kontenerze odpowiada (bez treści strony)
-    if (url.pathname === "/__status") {
-      try {
-        const odp = await env.KONTENER.getByName("glowny").fetch(new Request(url.origin + "/index.php"));
-        return new Response(odp.status === 200 ? "ok" : "blad " + odp.status, {
-          status: odp.status === 200 ? 200 : 503,
-          headers: { "Cache-Control": "no-store" },
-        });
-      } catch {
-        return new Response("kontener nie odpowiada", { status: 503, headers: { "Cache-Control": "no-store" } });
-      }
-    }
-
     if (url.pathname === "/__dostep" && request.method === "POST") {
-      const dane = await request.formData();
-      const kod = String(dane.get("kod") ?? "").trim();
+      let kod = "";
+      try {
+        const dane = await request.formData();
+        kod = String(dane.get("kod") ?? "").trim();
+      } catch {
+        // żądanie bez formularza (np. ręczny POST) - traktujemy jak zły kod
+      }
 
       if (kod !== env.KOD_DOSTEPU) {
         return stronaKodu(true, 401);
@@ -112,6 +104,20 @@ export default {
 
     if (ciasteczko(request, CIASTKO) !== poprawneCiastko) {
       return stronaKodu(false, 401);
+    }
+
+    // sprawdzenie, czy aplikacja w kontenerze odpowiada - tylko po podaniu kodu,
+    // żeby obcy nie mogli budzić kontenera i nabijać kosztów
+    if (url.pathname === "/__status") {
+      try {
+        const odp = await env.KONTENER.getByName("glowny").fetch(new Request(url.origin + "/index.php"));
+        return new Response(odp.status === 200 ? "ok" : "blad " + odp.status, {
+          status: odp.status === 200 ? 200 : 503,
+          headers: { "Cache-Control": "no-store" },
+        });
+      } catch {
+        return new Response("kontener nie odpowiada", { status: 503, headers: { "Cache-Control": "no-store" } });
+      }
     }
 
     // dalej do kontenera - jedna instancja, żeby wszyscy widzieli tę samą bazę

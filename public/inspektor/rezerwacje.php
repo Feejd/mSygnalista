@@ -40,7 +40,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $nowy = pole('status');
     $powod = mb_substr(pole('powod'), 0, 255) ?: 'Zmiana statusu przez inspektora';
 
-    if (!in_array($nowy, dozwoloneStatusyInspektora($wizyta), true)) {
+    if (!in_array($nowy, dozwoloneStatusy($wizyta), true)) {
         komunikat('blad', 'Tej zmiany statusu nie można teraz wykonać.');
     } else {
         $blad = zmienStatusRezerwacji($id, $nowy, $powod);
@@ -63,7 +63,7 @@ if (isset($_GET['id'])) {
     );
     $historia->execute(['id' => $w['id']]);
     $historia = $historia->fetchAll();
-    $mozliwe = dozwoloneStatusyInspektora($w);
+    $mozliwe = dozwoloneStatusy($w);
 
     $tytul = 'Wizyta #' . $w['id'];
     require __DIR__ . '/../../includes/header.php';

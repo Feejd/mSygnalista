@@ -7,4 +7,6 @@ return [
     'database' => 'msygnalista',
     'username' => 'root',
     'password' => '',
+    // losowy ciąg do skrótów w limitach (np. wynik: php -r "echo bin2hex(random_bytes(32));")
+    'sekret' => 'zmien-na-losowy-ciag',
 ];

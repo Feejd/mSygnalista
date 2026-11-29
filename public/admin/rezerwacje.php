@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../../includes/init.php';
+require_once __DIR__ . '/../../includes/rezerwacje.php';
 header('Cache-Control: no-store');
 
 wymagajRoli(ROLA_ADMIN);
@@ -105,7 +106,7 @@ if (isset($_GET['id'])) {
         </section>
     </div>
 
-    <?php $mozliwe = PRZEJSCIA_STATUSOW[$r['status_code']]; ?>
+    <?php $mozliwe = dozwoloneStatusy($r); ?>
     <?php if ($mozliwe): ?>
         <section class="bg-white border border-gray-200 rounded-3xl p-5 shadow-sm mb-4" aria-labelledby="status-tytul">
             <h2 id="status-tytul" class="font-bold text-gray-900 mb-3">Zmień status</h2>

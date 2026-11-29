@@ -16,7 +16,12 @@ RUN printf 'upload_max_filesize=10M\npost_max_size=35M\nmax_file_uploads=5\nexpo
 ENV APACHE_DOCUMENT_ROOT=/var/www/html/public
 RUN sed -ri 's!/var/www/html!${APACHE_DOCUMENT_ROOT}!g' /etc/apache2/sites-available/*.conf
 
-COPY deploy/apache-msygnalista.conf /etc/apache2/conf-enabled/msygnalista.conf
+# strony anonimowych zgłoszeń nie trafiają do logu dostępu (byłoby tam IP zgłaszającego)
+RUN sed -ri 's#CustomLog (\S+) combined$#CustomLog \1 combined env=!anonimowe#' /etc/apache2/sites-available/000-default.conf \
+    && grep -q 'env=!anonimowe' /etc/apache2/sites-available/000-default.conf \
+    && a2disconf other-vhosts-access-log
+
+COPY deploy/apache-msygnalista.conf /etc/apache2/conf-enabled/zz-msygnalista.conf
 COPY deploy/start.sh /usr/local/bin/start.sh
 
 COPY config/config.example.php /var/www/html/config/config.example.php

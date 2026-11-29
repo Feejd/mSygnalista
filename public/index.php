@@ -5,13 +5,13 @@ require __DIR__ . '/../includes/header.php';
     <div class="bg-white border border-gray-200/80 rounded-3xl p-6 mb-6 shadow-sm relative overflow-hidden">
         <div class="absolute right-0 top-0 w-32 h-32 bg-red-50 rounded-full blur-2xl pointer-events-none"></div>
         <div class="relative z-10">
-            <h2 class="text-2xl sm:text-3xl font-extrabold text-gray-900 mb-2">Spełniaj z nami obowiązek obywatelski jeszcze prościej niż kiedykolwiek.</h2>
+            <h1 class="text-2xl sm:text-3xl font-extrabold text-gray-900 mb-2">Spełniaj z nami obowiązek obywatelski jeszcze prościej niż kiedykolwiek.</h1>
             <div class="flex flex-wrap gap-3">
                 <a href="zgloszenie.php" class="bg-mobiRed hover:bg-mobiRedDark text-white font-semibold px-5 py-3 rounded-2xl shadow-md shadow-red-600/20 transition flex items-center space-x-2 text-sm">
                     <i aria-hidden="true" class="fa-solid fa-triangle-exclamation"></i>
                     <span>Nowe zgłoszenie</span>
                 </a>
-                <a href="rezerwacja.php" class="bg-gray-100 hover:bg-gray-200 text-gray-800 font-semibold px-5 py-3 rounded-2xl border border-gray-200 transition flex items-center space-x-2 text-sm">
+                <a href="uslugi.php" class="bg-gray-100 hover:bg-gray-200 text-gray-800 font-semibold px-5 py-3 rounded-2xl border border-gray-200 transition flex items-center space-x-2 text-sm">
                     <i aria-hidden="true" class="fa-solid fa-calendar-days text-mobiRed"></i>
                     <span>Rezerwuj wizytę</span>
                 </a>
@@ -51,16 +51,16 @@ require __DIR__ . '/../includes/header.php';
             </div>
         </a>
 
-        <a href="rezerwacja.php" class="bg-mobiCard hover:border-gray-300 border border-gray-200/80 p-5 rounded-3xl transition duration-200 group flex flex-col justify-between shadow-sm">
+        <a href="<?= e(url('konto/rezerwacje.php')) ?>" class="bg-mobiCard hover:border-gray-300 border border-gray-200/80 p-5 rounded-3xl transition duration-200 group flex flex-col justify-between shadow-sm">
             <div>
                 <div class="w-12 h-12 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mb-4 group-hover:scale-105 transition duration-200">
-                    <i aria-hidden="true" class="fa-solid fa-calendar-check text-xl"></i>
+                    <i aria-hidden="true" class="fa-solid fa-clock-rotate-left text-xl"></i>
                 </div>
-                <h4 class="text-base font-bold text-gray-900 mb-1">Rezerwacja konsultacji</h4>
-                <p class="text-mobiTextMuted text-xs sm:text-sm">Wybór usługi, inspektora i dostępnego terminu konsultacji.</p>
+                <h4 class="text-base font-bold text-gray-900 mb-1">Moje wizyty</h4>
+                <p class="text-mobiTextMuted text-xs sm:text-sm">Sprawdź, przełóż albo odwołaj umówione konsultacje.</p>
             </div>
             <div class="mt-4 flex items-center text-blue-600 text-xs font-bold group-hover:translate-x-1 transition duration-200">
-                <span>Wybierz termin</span>
+                <span>Przejdź do wizyt</span>
                 <i aria-hidden="true" class="fa-solid fa-arrow-right ml-2"></i>
             </div>
         </a>

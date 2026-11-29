@@ -84,8 +84,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 db()->prepare('UPDATE users SET password_hash = :hash WHERE id = :id')
                     ->execute(['hash' => password_hash($nowe, PASSWORD_DEFAULT), 'id' => $id]);
 
+                // ta sesja zostaje, wszystkie inne (np. na innym telefonie) zostaną wylogowane
                 session_regenerate_id(true);
-                komunikat('sukces', 'Hasło zostało zmienione.');
+                zapamietajOdciskHasla($id);
+                komunikat('sukces', 'Hasło zostało zmienione. Na innych urządzeniach trzeba zalogować się ponownie.');
                 przekieruj('konto/profil.php');
             }
         } else {

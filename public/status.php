@@ -3,22 +3,21 @@ require_once __DIR__ . '/../includes/init.php';
 require_once __DIR__ . '/../includes/zgloszenia.php';
 header('Cache-Control: no-store');
 
-const SPRAWDZEN_NA_10_MIN = 10;
+const SPRAWDZEN_NA_10_MIN = 20;
 
 $blad = '';
 $zgloszenie = null;
 $historia = [];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    // ostatnie próby w tej sesji - bez zapisywania IP zgłaszającego
-    $proby = array_filter($_SESSION['sprawdzenia_statusu'] ?? [], fn ($t) => $t > time() - 600);
-
+    // limit po jednodniowym skrócie IP, nie w sesji (usunięcie ciasteczka go nie obchodzi)
     if (!csrfPoprawny()) {
         $blad = 'Sesja formularza wygasła. Odśwież stronę i spróbuj ponownie.';
-    } elseif (count($proby) >= SPRAWDZEN_NA_10_MIN) {
+    } elseif (przekroczonyLimit('status', SPRAWDZEN_NA_10_MIN, 600)) {
+        http_response_code(429);
         $blad = 'Zbyt wiele prób. Spróbuj ponownie za kilka minut.';
     } else {
-        $proby[] = time();
+        zapiszLimit('status');
         $zgloszenie = zgloszeniePoTokenie(pole('token'));
 
         if ($zgloszenie === null) {
@@ -32,7 +31,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $historia = $zapytanie->fetchAll();
         }
     }
-    $_SESSION['sprawdzenia_statusu'] = array_values($proby);
 }
 
 $kolory = [

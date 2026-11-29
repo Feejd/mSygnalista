@@ -148,10 +148,10 @@ Grafik z danych testowych: inspektorzy pracują pon–pt 8:00–16:00 z przerwą
 | Z2 | Plik `.jpg`, który w środku jest skryptem PHP | „niedozwolony typ” |
 | Z3 | Plik większy niż 10 MB albo 4 pliki | Odmowa z komunikatem |
 | Z4 | Poprawne zgłoszenie z PDF i PNG | Token na ekranie, po odświeżeniu strony token już się nie pokazuje |
-| Z5 | Drugie zgłoszenie w ciągu minuty | „Poczekaj minutę” |
+| Z5 | Czwarte zgłoszenie w ciągu godziny z tej samej sieci (także po usunięciu ciasteczek) | „Z tej sieci wysłano już kilka zgłoszeń” (429) |
 | Z6 | Status po tokenie (także małymi literami, ze spacjami) | Status „Nowe” i przebieg sprawy |
 | Z7 | Status dla `demo-msygnalista-03` | „Rozpatrzone” i informacja od inspektora |
-| Z8 | 11 błędnych tokenów pod rząd | „Zbyt wiele prób” |
+| Z8 | 21 błędnych tokenów pod rząd z jednej sieci | „Zbyt wiele prób” (429) |
 
 ### Obsługa zgłoszeń
 
@@ -165,3 +165,16 @@ Grafik z danych testowych: inspektorzy pracują pon–pt 8:00–16:00 z przerwą
 | ZO6 | Zamknięcie sprawy bez informacji dla zgłaszającego | Prośba o wpisanie informacji |
 | ZO7 | Zmiana „W trakcie analizy” → „Nowe” | Odmowa |
 | ZO8 | Zgłaszający sprawdza status po tokenie | Widzi nowy status i informację, nie widzi notatki wewnętrznej |
+
+## Bezpieczeństwo
+
+| # | Kroki | Oczekiwany wynik |
+|---|---|---|
+| B1 | Zalogowanie na dwóch przeglądarkach, zmiana hasła w jednej | Druga przy kolejnym kliknięciu trafia na logowanie |
+| B2 | Nagłówki odpowiedzi (`curl -I`) | `Content-Security-Policy`, `X-Frame-Options`, `Permissions-Policy`, `Server: Apache` bez wersji |
+| B3 | Konsola przeglądarki na stronach z wykresem i rezerwacją | Brak błędów CSP |
+| B4 | Wysłanie zgłoszenia na serwerze z Dockera | W logu Apache brak wpisu `zgloszenie.php` i brak IP zgłaszającego |
+| B5 | Formularz zgłoszenia wysłany po wygaśnięciu sesji | Komunikat, a wpisany tytuł i opis zostają w formularzu |
+| B6 | Pole pliku o nazwie `zalaczniki[0][]` | Zgłoszenie przyjęte bez błędu 500, plik pominięty |
+| B7 | Admin oznacza przyszłą wizytę jako zrealizowaną albo potwierdza miniętą | Odmowa z komunikatem |
+| B8 | Nieistniejący adres, np. `/abc.php` | Strona 404 w wyglądzie aplikacji |
