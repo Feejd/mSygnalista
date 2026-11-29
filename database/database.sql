@@ -492,8 +492,8 @@ END$$
                 UPDATE reports SET status_code='resolved',changed_by=4,change_reason='Zakończenie analizy',public_message='Rozpatrywanie sprawy zakończono.' WHERE id=3;
                 UPDATE reports SET assigned_inspector_id=1,status_code='rejected',changed_by=2,change_reason='Poza właściwością jednostki',public_message='Sprawa poza zakresem obsługi tej jednostki.' WHERE id=4;
                 INSERT INTO report_attachments (report_id,storage_key,original_name,mime_type,size_bytes,sha256) VALUES
-                                                                                                                   (1,'demo/evidence-01.pdf','dokument-demo.pdf','application/pdf',1024,UNHEX(SHA2('fictional-file-01',256))),
-                                                                                                                   (2,'demo/evidence-02.jpg','zdjecie-demo.jpg','image/jpeg',2048,UNHEX(SHA2('fictional-file-02',256)));
+                                                                                                                   (1,'demo/evidence-01.pdf','dokument-demo.pdf','application/pdf',688,UNHEX('f4584b760516c7b89a36e653635fab38f5c66306d681bedebbbc754a44f11fc8')),
+                                                                                                                   (2,'demo/evidence-02.jpg','zdjecie-demo.jpg','image/jpeg',6838,UNHEX('665949af738de44763d209a3573e8ef27b0744b3d67ed17a65814d8eeaa9c1be'));
                 INSERT INTO audit_logs (actor_id,action_code,entity_type,entity_id,description) VALUES
                                                                                                   (1,'inspector.create','inspectors',1,'Utworzenie profilu inspektora demonstracyjnego'),
                                                                                                   (1,'absence.create','inspector_absences',1,'Dodanie urlopu inspektora'),

@@ -6,6 +6,8 @@ storage/logs/*
 !storage/logs/.gitkeep
 storage/zalaczniki/*
 !storage/zalaczniki/.gitkeep
+# pliki do załączników z danych testowych (database.sql)
+!storage/zalaczniki/demo/
 
 .DS_Store
 .idea/
