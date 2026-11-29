@@ -33,7 +33,7 @@ Wersja online działa w Cloudflare Containers. Po 30 minutach bez ruchu kontener
 
 ## Technologie
 
-- **Frontend:** HTML5, Tailwind CSS, JavaScript, FontAwesome 6
+- **Frontend:** HTML5, Tailwind CSS (zbudowany do `public/assets/css/tailwind.css`), JavaScript bez bibliotek, Font Awesome 6
 
 - **Backend:** PHP
 
@@ -43,10 +43,21 @@ Wersja online działa w Cloudflare Containers. Po 30 minutach bez ruchu kontener
 
 1. Skopiuj projekt do katalogu serwera (np. `MAMP/htdocs/mSygnalista`).
 2. Zaimportuj `database/database.sql` w phpMyAdmin albo poleceniem `mysql -u root -p < database/database.sql`. Skrypt sam tworzy bazę `msygnalista`.
-3. Skopiuj `config/config.example.php` jako `config/config.php` i wpisz dane do bazy (MAMP: port `8889`, użytkownik i hasło `root`). Plik `config.php` jest w `.gitignore`, więc hasło nie trafia do repozytorium.
+3. Skopiuj `config/config.example.php` jako `config/config.php`, wpisz dane do bazy (MAMP: port `8889`, użytkownik i hasło `root`) i ustaw `sekret` na losowy ciąg. Plik `config.php` jest w `.gitignore`, więc hasła nie trafiają do repozytorium.
 4. Otwórz w przeglądarce `http://localhost:8888/mSygnalista/public/` (port zależy od serwera).
 
 Wymagane PHP 8.1 lub nowsze. Błędy aplikacji zapisują się w `storage/logs/app.log`.
+
+Jeśli baza była importowana przed 29.11.2026, zaimportuj `database.sql` ponownie (doszła tabela `rate_limits`).
+
+### Wygląd (CSS)
+
+Gotowy plik `public/assets/css/tailwind.css` jest w repozytorium, więc do uruchomienia wystarczy PHP. Node jest potrzebny tylko po zmianie klas w szablonach:
+
+```bash
+npm install
+npm run css
+```
 
 ### Testy automatyczne
 
@@ -143,9 +154,9 @@ Statusy rezerwacji zmieniają się tylko w dozwolonej kolejności (`PRZEJSCIA_ST
 
 ## Anonimowe zgłoszenia
 
-- `zgloszenie.php` – formularz bez logowania: rodzaj sprawy, tytuł, opis, opcjonalnie data i miejsce oraz do 3 załączników (PDF, JPG, PNG, MP4, po 10 MB). Nie zapisujemy IP ani konta zgłaszającego.
+- `zgloszenie.php` – formularz bez logowania: rodzaj sprawy, tytuł, opis, opcjonalnie data i miejsce oraz do 3 załączników (PDF, JPG, PNG, MP4, po 10 MB). Nie zapisujemy IP ani konta zgłaszającego, a te strony nie trafiają do logu dostępu serwera.
 - Po wysłaniu zgłaszający dostaje token, np. `MSY-3F9A-07C2-B1D4-88E0-5A6C`, pokazywany tylko raz. W bazie jest wyłącznie jego skrót SHA-256 (`reports.token_hash`).
-- `status.php` – status sprawy, informacja od inspektora i przebieg sprawy po wpisaniu tokenu (bez wewnętrznych notatek). Token wysyłany jest metodą POST, żeby nie trafiał do adresu i logów; limit 10 prób na 10 minut.
+- `status.php` – status sprawy, informacja od inspektora i przebieg sprawy po wpisaniu tokenu (bez wewnętrznych notatek). Token wysyłany jest metodą POST, żeby nie trafiał do adresu i logów; limit 20 prób na 10 minut.
 - Załączniki: typ sprawdzany po zawartości pliku (`finfo`), a nie po rozszerzeniu; pliki zapisywane pod losową nazwą w `storage/zalaczniki/`, poza katalogiem publicznym.
 
 **Obsługa zgłoszeń:**
@@ -190,6 +201,31 @@ Własność danych jest sprawdzana w samym zapytaniu (`WHERE client_id = ...` / 
 - blokada podwójnej rezerwacji klienta u różnych inspektorów,
 - historia statusów widoczna dla inspektora i administratora,
 - testy automatyczne reguły kolizji.
+
+## Bezpieczeństwo
+
+Podsumowanie zabezpieczeń (szczegóły przy poszczególnych modułach):
+
+| Zagrożenie | Zabezpieczenie | Gdzie |
+|---|---|---|
+| SQL injection | wszystkie zapytania przez PDO z prepared statements (`ATTR_EMULATE_PREPARES = false`) | cały projekt |
+| XSS | każde wypisanie przez `e()` (`htmlspecialchars`), CSP bez skryptów inline i z zewnętrznych domen | `includes/functions.php`, `includes/init.php` |
+| CSRF | token w każdym formularzu zmieniającym dane, także przy wylogowaniu | `csrfPole()`, `csrfPoprawny()` |
+| Hasła | `password_hash()` / `password_verify()`, automatyczne przeliczanie przy zmianie kosztu | `public/logowanie.php` |
+| Przejęcie sesji | `session_regenerate_id()` przy logowaniu i co 15 min, `HttpOnly` + `SameSite` + `Secure` (HTTPS), wylogowanie po 30 min bezczynności, zmiana hasła i blokada konta kończą wszystkie sesje | `includes/auth.php` |
+| Zgadywanie haseł | 5 błędnych prób na e-mail / 20 na IP → blokada na 15 minut | `login_attempts` |
+| Dostęp do cudzych danych (IDOR) | właściciel sprawdzany w zapytaniu (`client_id`, `inspector_id`), cudzy numer daje 404 | `konto/`, `inspektor/`, `pobierz-zalacznik.php` |
+| Uprawnienia | `wymagajRoli()` na każdej chronionej stronie, kontrola po stronie serwera | `includes/auth.php` |
+| Podwójna rezerwacja | transakcja z `SELECT … FOR UPDATE` i ponowne sprawdzenie terminu tuż przed zapisem | `zarezerwuj()` |
+| Złośliwe pliki | typ sprawdzany po zawartości (`finfo`), limit rozmiaru i liczby, losowe nazwy poza `public/`, pobieranie jako `attachment` z `CSP: sandbox`, kontrola wolnego miejsca | `includes/zgloszenia.php` |
+| Anonimowość zgłaszających | brak IP w bazie i w logach serwera, token tylko jako skrót SHA-256, limity liczone po dziennym skrócie HMAC(IP), kasowanym po dobie | `rate_limits`, konfiguracja Apache |
+| Zalew zgłoszeń | 3 zgłoszenia na godzinę i 20 sprawdzeń statusu na 10 minut z jednej sieci | `przekroczonyLimit()` |
+| Wyciek informacji | błędy tylko w `storage/logs/app.log`, użytkownik widzi ogólny komunikat; Apache nie podaje wersji | `includes/init.php` |
+| Clickjacking i inne | `X-Frame-Options: DENY`, `frame-ancestors 'none'`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`, HSTS | `includes/init.php` |
+| Biblioteki z CDN | Tailwind zbudowany lokalnie, Font Awesome z sumą kontrolną SRI | `includes/header.php` |
+| Sekrety | `config.php` poza repozytorium, w kontenerze generowany z losowym hasłem do bazy | `.gitignore`, `deploy/start.sh` |
+
+Świadome uproszczenia: rejestracja informuje, że e-mail jest już zajęty (wygoda kosztem możliwości sprawdzenia, czy ktoś ma konto), a blokada po 5 błędnych hasłach może zostać wywołana celowo przez kogoś, kto zna czyjś e-mail. W prawdziwym wdrożeniu warto dodać CAPTCHA zamiast twardej blokady.
 
 ## Struktura projektu
 *(Będzie się zmieniać wraz z postępem prac.)*
@@ -259,6 +295,9 @@ mSygnalista/
 │
 ├── tests/
 │   └── kolizje_test.php            # Testy kolizji terminów (php tests/kolizje_test.php)
+│
+├── tailwind/                       # Źródło CSS (npm run css)
+├── package.json                    # Tylko do budowania CSS
 │
 ├── deploy/                         # Wersja online (Cloudflare Containers)
 │   ├── Dockerfile                  # Apache + PHP + MariaDB
