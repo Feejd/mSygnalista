@@ -26,6 +26,7 @@ COPY deploy/start.sh /usr/local/bin/start.sh
 
 COPY config/config.example.php /var/www/html/config/config.example.php
 COPY includes /var/www/html/includes
+COPY vendor /var/www/html/vendor
 COPY public /var/www/html/public
 COPY database /var/www/html/database
 COPY storage /var/www/html/storage

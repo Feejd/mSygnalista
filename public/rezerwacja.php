@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../includes/init.php';
 require_once __DIR__ . '/../includes/rezerwacje.php';
+require_once __DIR__ . '/../includes/poczta.php';
 header('Cache-Control: no-store');
 
 // Kolejność z wytycznych: usługa -> inspektor -> data -> godzina -> potwierdzenie.
@@ -125,6 +126,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         komunikat('blad', $blad);
         przekieruj('rezerwacja.php?' . http_build_query(['usluga' => $uslugaId, 'inspektor' => $inspektorId, 'data' => $data] + $GLOBALS['parametryPrzelozenia']));
     }
+
+    // potwierdzenie zamówienia mailem (błąd wysyłki nie cofa rezerwacji - jest w dzienniku maili)
+    powiadomOZamowieniu($noweId, 'nowe');
 
     komunikat('sukces', ($przekladana !== null ? 'Przełożono wizytę na ' : 'Zarezerwowano wizytę na ') . date('d.m.Y', strtotime($data)) . ' o ' . $godzina
         . '. Status: oczekująca na potwierdzenie inspektora.');

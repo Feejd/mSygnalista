@@ -1,0 +1,12 @@
+{
+    "name": "feejd/msygnalista-sklep",
+    "description": "Sklep z usługami - rezerwacja konsultacji z inspektorami",
+    "type": "project",
+    "require": {
+        "php": ">=8.1",
+        "phpmailer/phpmailer": "7.4.1"
+    },
+    "config": {
+        "optimize-autoloader": true
+    }
+}

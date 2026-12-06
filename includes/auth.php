@@ -25,7 +25,7 @@ function aktualnyUzytkownik(): ?array
     }
 
     $zapytanie = db()->prepare(
-        'SELECT id, first_name, last_name, email, phone, is_active, created_at, password_hash
+        'SELECT id, first_name, last_name, email, phone, is_active, email_verified_at, created_at, password_hash
          FROM users WHERE id = :id LIMIT 1'
     );
     $zapytanie->execute(['id' => $id]);
@@ -267,4 +267,54 @@ function zapiszProbeLogowania(string $email, bool $udana): void
 {
     db()->prepare('INSERT INTO login_attempts (email, ip_address, was_successful) VALUES (:email, :ip, :udana)')
         ->execute(['email' => $email, 'ip' => adresIpBinarnie(), 'udana' => (int) $udana]);
+}
+
+// --- Jednorazowe linki z maili (reset hasła, potwierdzenie e-maila) ---
+
+const TOKEN_RESET_MINUT = 60;
+const TOKEN_POTWIERDZENIE_MINUT = 3 * 24 * 60;
+
+// Tworzy nowy token (poprzednie tego rodzaju przestają działać) i zwraca go w postaci do linku.
+function utworzToken(int $userId, string $cel): string
+{
+    $token = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
+    $minut = $cel === 'reset_password' ? TOKEN_RESET_MINUT : TOKEN_POTWIERDZENIE_MINUT;
+
+    $pdo = db();
+    $pdo->beginTransaction();
+    $pdo->prepare('UPDATE account_tokens SET used_at = NOW() WHERE user_id = :id AND purpose = :cel AND used_at IS NULL')
+        ->execute(['id' => $userId, 'cel' => $cel]);
+    $pdo->prepare(
+        'INSERT INTO account_tokens (user_id, purpose, token_hash, expires_at)
+         VALUES (:id, :cel, :hash, NOW() + INTERVAL ' . $minut . ' MINUTE)'
+    )->execute(['id' => $userId, 'cel' => $cel, 'hash' => hash('sha256', $token, true)]);
+    $pdo->commit();
+
+    return $token;
+}
+
+// Zwraca id użytkownika dla ważnego, nieużytego tokenu albo null. Niczego nie zmienia.
+function sprawdzToken(string $token, string $cel): ?int
+{
+    if ($token === '' || strlen($token) > 100) {
+        return null;
+    }
+    $zapytanie = db()->prepare(
+        'SELECT t.user_id FROM account_tokens t JOIN users u ON u.id = t.user_id
+         WHERE t.token_hash = :hash AND t.purpose = :cel AND t.used_at IS NULL AND t.expires_at > NOW() AND u.is_active = 1'
+    );
+    $zapytanie->execute(['hash' => hash('sha256', $token, true), 'cel' => $cel]);
+    $id = $zapytanie->fetchColumn();
+    return $id === false ? null : (int) $id;
+}
+
+// Oznacza token jako zużyty. Zwraca false, gdy ktoś zdążył go użyć wcześniej (np. podwójne kliknięcie).
+function zuzyjToken(string $token, string $cel): bool
+{
+    $zapytanie = db()->prepare(
+        'UPDATE account_tokens SET used_at = NOW()
+         WHERE token_hash = :hash AND purpose = :cel AND used_at IS NULL AND expires_at > NOW()'
+    );
+    $zapytanie->execute(['hash' => hash('sha256', $token, true), 'cel' => $cel]);
+    return $zapytanie->rowCount() === 1;
 }

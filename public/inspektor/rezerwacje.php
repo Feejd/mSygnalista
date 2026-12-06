@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../../includes/init.php';
+require_once __DIR__ . '/../../includes/poczta.php';
 require_once __DIR__ . '/../../includes/rezerwacje.php';
 header('Cache-Control: no-store');
 
@@ -44,6 +45,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         komunikat('blad', 'Tej zmiany statusu nie można teraz wykonać.');
     } else {
         $blad = zmienStatusRezerwacji($id, $nowy, $powod);
+        if ($blad === null && in_array($nowy, ['confirmed', 'cancelled'], true)) {
+            powiadomOZamowieniu($id, $nowy);
+        }
         komunikat($blad === null ? 'sukces' : 'blad', $blad ?? 'Status wizyty: ' . STATUSY_REZERWACJI[$nowy] . '.');
     }
     przekieruj('inspektor/rezerwacje.php?id=' . $id);

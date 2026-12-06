@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../../includes/init.php';
+require_once __DIR__ . '/../../includes/poczta.php';
 header('Cache-Control: no-store');
 
 // Profil ma każdy zalogowany użytkownik, niezależnie od roli.
@@ -60,9 +61,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                      WHERE id = :id'
                 )->execute($dane + ['id' => $id]);
 
-                komunikat('sukces', 'Dane konta zostały zapisane.');
+                // wyzwalacz trg_users_before_update zeruje potwierdzenie przy zmianie adresu
+                if ($zmianaEmaila) {
+                    mailPotwierdzenieEmaila($dane['email'], $dane['imie'], utworzToken($id, 'verify_email'));
+                    komunikat('sukces', 'Dane zapisane. Na nowy adres wysłaliśmy link do potwierdzenia.');
+                } else {
+                    komunikat('sukces', 'Dane konta zostały zapisane.');
+                }
                 przekieruj('konto/profil.php');
             }
+        } elseif ($akcja === 'potwierdzenie') {
+            if ($uzytkownik['email_verified_at'] !== null) {
+                komunikat('sukces', 'Adres e-mail jest już potwierdzony.');
+            } elseif (przekroczonyLimit('potwierdzenie', 3, 3600)) {
+                komunikat('blad', 'Link wysłaliśmy już kilka razy. Spróbuj ponownie za godzinę.');
+            } else {
+                zapiszLimit('potwierdzenie');
+                mailPotwierdzenieEmaila($uzytkownik['email'], $uzytkownik['first_name'], utworzToken($id, 'verify_email'));
+                komunikat('sukces', 'Wysłaliśmy nowy link na ' . $uzytkownik['email'] . '.');
+            }
+            przekieruj('konto/profil.php');
         } elseif ($akcja === 'haslo') {
             $obecne = is_string($_POST['haslo_obecne'] ?? null) ? $_POST['haslo_obecne'] : '';
             $nowe = is_string($_POST['haslo_nowe'] ?? null) ? $_POST['haslo_nowe'] : '';
@@ -129,7 +147,20 @@ require __DIR__ . '/../../includes/header.php';
                 <dt class="text-mobiTextMuted">Konto od</dt>
                 <dd class="font-semibold"><?= e(date('d.m.Y', strtotime($uzytkownik['created_at']))) ?></dd>
             </div>
+            <div class="flex justify-between gap-2">
+                <dt class="text-mobiTextMuted">E-mail</dt>
+                <dd class="font-semibold <?= $uzytkownik['email_verified_at'] ? 'text-emerald-700' : 'text-amber-700' ?>">
+                    <?= $uzytkownik['email_verified_at'] ? 'potwierdzony' : 'niepotwierdzony' ?>
+                </dd>
+            </div>
         </dl>
+        <?php if (!$uzytkownik['email_verified_at']): ?>
+            <form method="post" action="<?= e(url('konto/profil.php')) ?>" class="mt-4">
+                <?= csrfPole() ?>
+                <input type="hidden" name="akcja" value="potwierdzenie">
+                <button type="submit" class="w-full text-xs font-semibold px-3 py-2 rounded-lg border border-gray-200 hover:border-gray-300">Wyślij link potwierdzający ponownie</button>
+            </form>
+        <?php endif; ?>
     </section>
 
     <section class="bg-white border border-gray-200 rounded-3xl p-5 sm:p-6 shadow-sm md:col-span-2" aria-labelledby="dane-tytul">

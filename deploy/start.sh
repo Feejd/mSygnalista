@@ -60,6 +60,7 @@ return [
     'username' => 'msygnalista',
     'password' => '$HASLO',
     'sekret' => '$SEKRET',
+    'adres_strony' => 'https://msygnalista.feejd.space',
 ];
 CFG
     chown root:www-data /var/www/html/config/config.php

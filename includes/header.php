@@ -75,6 +75,12 @@ try {
 </header>
 
 <main class="max-w-4xl mx-auto px-4 py-6 w-full flex-grow">
+<?php if ($uzytkownik !== null && empty($uzytkownik['email_verified_at']) && maRole(ROLA_OBYWATEL)): ?>
+    <p class="komunikat komunikat-blad mb-5">
+        Potwierdź adres e-mail - link wysłaliśmy na <?= e($uzytkownik['email']) ?>.
+        <a href="<?= e(url('konto/profil.php')) ?>" class="font-semibold underline">Wyślij ponownie</a>
+    </p>
+<?php endif; ?>
 <?php foreach (pobierzKomunikaty() as $k): ?>
     <p role="<?= $k['typ'] === 'blad' ? 'alert' : 'status' ?>" class="komunikat komunikat-<?= e($k['typ']) ?> mb-5">
         <?= e($k['tresc']) ?>

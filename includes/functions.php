@@ -162,6 +162,7 @@ function menuAdmina(string $aktywna): string
         'zgloszenia.php' => ['Zgłoszenia', 'fa-file-shield'],
         'uzytkownicy.php' => ['Użytkownicy', 'fa-users'],
         'audyt.php' => ['Log', 'fa-clock-rotate-left'],
+        'maile.php' => ['Maile', 'fa-envelope'],
     ];
 
     $html = '<nav class="flex flex-wrap gap-2 mb-6" aria-label="Panel administratora">';

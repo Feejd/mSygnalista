@@ -98,6 +98,7 @@ require __DIR__ . '/../includes/header.php';
             <button type="submit" class="w-full bg-mobiRed hover:bg-mobiRedDark text-white font-semibold px-5 py-3 rounded-xl transition">
                 Zaloguj się
             </button>
+            <p class="text-right -mt-2"><a href="<?= e(url('zapomnialem-hasla.php')) ?>" class="text-sm text-mobiRed font-semibold">Nie pamiętasz hasła?</a></p>
         </form>
 
         <p class="text-sm text-center text-mobiTextMuted mt-6">

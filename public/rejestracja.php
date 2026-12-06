@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../includes/init.php';
+require_once __DIR__ . '/../includes/poczta.php';
 header('Cache-Control: no-store');
 
 if (zalogowany()) {
@@ -65,7 +66,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $pdo->commit();
 
                 zalogujUzytkownika($noweId);
-                komunikat('sukces', 'Konto zostało założone. Witaj w mSygnaliście!');
+                mailPotwierdzenieEmaila($dane['email'], $dane['imie'], utworzToken($noweId, 'verify_email'));
+                komunikat('sukces', 'Konto zostało założone. Na adres ' . $dane['email'] . ' wysłaliśmy link do potwierdzenia e-maila.');
                 przekieruj('konto/profil.php');
             }
         } catch (PDOException $ex) {

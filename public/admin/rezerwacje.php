@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../../includes/init.php';
+require_once __DIR__ . '/../../includes/poczta.php';
 require_once __DIR__ . '/../../includes/rezerwacje.php';
 header('Cache-Control: no-store');
 
@@ -28,6 +29,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     $blad = zmienStatusRezerwacji($id, $nowy, $powod);
+    if ($blad === null && in_array($nowy, ['confirmed', 'cancelled'], true)) {
+        powiadomOZamowieniu($id, $nowy);
+    }
 
     if ($blad !== null) {
         komunikat('blad', $blad);

@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../../includes/init.php';
+require_once __DIR__ . '/../../includes/poczta.php';
 header('Cache-Control: no-store');
 
 wymagajRoli(ROLA_OBYWATEL);
@@ -28,6 +29,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         komunikat('blad', 'Można anulować tylko wizytę, która jeszcze się nie odbyła.');
     } else {
         $blad = zmienStatusRezerwacji($id, 'cancelled', 'Anulowanie przez klienta');
+        if ($blad === null) {
+            powiadomOZamowieniu($id, 'cancelled');
+        }
         komunikat($blad === null ? 'sukces' : 'blad', $blad ?? 'Wizyta została anulowana.');
     }
     przekieruj('konto/rezerwacje.php');
