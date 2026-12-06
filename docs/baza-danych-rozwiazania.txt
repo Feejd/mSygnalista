@@ -3,7 +3,9 @@ Widoki, wyzwalacze, funkcje, procedura i transakcje - do czego i gdzie są użyt
 ==============================================================================
 
 Wszystkie obiekty tworzy skrypt database/database.sql (sekcje "FUNKCJE, PROCEDURA
-I WYZWALACZE" oraz "WIDOKI"). Działają na MySQL 8.4 i MariaDB 11.4.
+I WYZWALACZE" oraz "WIDOKI"). Działają na MySQL 8.4 i MariaDB 11.4 / 11.8.
+Wersja online: https://msygnalista.alwaysdata.net, podgląd bazy w phpMyAdmin:
+https://phpmyadmin.alwaysdata.com/ (baza msygnalista_sklep).
 
 
 1. WIDOKI (VIEW)
@@ -136,3 +138,54 @@ public/admin/uslugi.php, inspektorzy.php, harmonogram.php
 - Tokeny resetu hasła, potwierdzenia e-maila i zgłoszeń przechowywane wyłącznie
   jako skróty SHA-256 (account_tokens, reports.token_hash).
 - Hasła jako skróty bcrypt (password_hash w PHP).
+
+
+7. FUNKCJE PHP USPRAWNIAJĄCE DZIAŁANIE SKLEPU
+---------------------------------------------
+
+najblizszyTermin()                         includes/rezerwacje.php
+  Szuka najbliższego wolnego terminu danej usługi u wszystkich jej inspektorów.
+  Gdzie: public/uslugi.php - "najbliższy wolny termin" przy każdej usłudze oraz
+  filtry "tylko dostępne" i "wolny termin w dniu" (usługi bez terminu są ukrywane).
+
+wolneGodziny()                             includes/rezerwacje.php
+  Liczy wolne godziny inspektora w danym dniu: grafik pracy, wyjątkowe dyżury,
+  przerwy, urlopy, święta, czas trwania usługi, zajęte terminy inspektora i klienta.
+  Gdzie: public/rezerwacja.php - kalendarz miesięczny (dni z wolnymi terminami)
+  i lista godzin; lista dla innego dnia pobierana bez przeładowania strony (AJAX,
+  rezerwacja.php?json=1, skrypt public/assets/js/app.js).
+
+zarezerwuj()                               includes/rezerwacje.php
+  Zapis zamówienia w transakcji (rozdział 5), także przełożenie wizyty
+  (rezerwacja.php?przeloz=ID). Błąd z wyzwalacza zamienia na czytelny komunikat.
+
+aktywneUslugi()                            includes/functions.php
+  Oferta z widoku v_oferta z opcjonalnym filtrem kategorii (public/uslugi.php).
+
+powiadomOZamowieniu(), mailZamowienie()    includes/poczta.php
+  Mail z potwierdzeniem złożenia zamówienia (także nowego terminu po przełożeniu)
+  oraz przy potwierdzeniu i anulowaniu wizyty (dane z widoku v_zamowienia).
+
+mailPotwierdzenieEmaila(), mailResetHasla() includes/poczta.php
+utworzToken(), sprawdzToken(), zuzyjToken() includes/auth.php
+  Potwierdzenie adresu e-mail po rejestracji i reset zapomnianego hasła:
+  jednorazowy token z terminem ważności, w bazie tylko jego skrót.
+  Gdzie: public/rejestracja.php, public/potwierdz-email.php,
+  public/zapomnialem-hasla.php, public/reset-hasla.php.
+
+wyslijMaila()                              includes/poczta.php
+  Wysyłka przez SMTP (PHPMailer). Bez ustawień SMTP każdy mail zapisuje się
+  w tabeli email_log i jest widoczny u administratora (public/admin/maile.php).
+
+maUprawnienie(), wymagajUprawnienia()      includes/auth.php
+  Zaplecze zależne od uprawnień z tabel permissions i role_permissions:
+  administrator widzi wszystko, pracownik obsługi tylko ofertę, kalendarz
+  i zamówienia. Menu panelu pokazuje tylko dostępne moduły.
+
+zmienStatusRezerwacji(), dozwoloneStatusy() includes/functions.php, includes/rezerwacje.php
+  Statusy zamówień zmieniają się tylko w dozwolonej kolejności
+  (oczekujące -> potwierdzone -> zrealizowane, albo anulowane).
+
+przekroczonyLimit()                        includes/functions.php
+  Limity prób (tabela rate_limits) dla resetu hasła, ponownego wysłania
+  potwierdzenia e-maila, zgłoszeń i sprawdzania statusu zgłoszenia.
