@@ -6,13 +6,18 @@
 
 | | |
 |---|---|
-| Aplikacja | https://msygnalista.feejd.space (kod dostępu: `msyg-0f844c7e`) |
-| phpMyAdmin | _adres zostanie uzupełniony po publikacji_ |
+| Sklep | https://msygnalista.alwaysdata.net |
+| phpMyAdmin | https://phpmyadmin.alwaysdata.com/ (baza `msygnalista_sklep`, użytkownik `msygnalista`) |
+| Wersja zapasowa | https://msygnalista.feejd.space (kod dostępu: `msyg-0f844c7e`) |
 | Dokumentacja | [`docs/dokumentacja.md`](docs/dokumentacja.md) |
 | Widoki, wyzwalacze, funkcje | [`docs/baza-danych-rozwiazania.txt`](docs/baza-danych-rozwiazania.txt) |
 | Scenariusze testów | [`docs/testy.md`](docs/testy.md) |
 
 ## Wersja online
+
+Główna wersja sklepu jest na hostingu alwaysdata: **https://msygnalista.alwaysdata.net**. Baza działa na stałe (MariaDB 11.8), a podgląd tabel, widoków, funkcji i wyzwalaczy jest w phpMyAdmin: https://phpmyadmin.alwaysdata.com/ (serwer `mysql-msygnalista.alwaysdata.net`, baza `msygnalista_sklep`). Hasło do bazy nie jest w repozytorium – podaję je osobno. Maile działają w trybie pokazowym (zakładka **Maile** u administratora).
+
+### Wersja zapasowa (Cloudflare)
 
 **Link:** https://msygnalista.feejd.space
 
