@@ -1,11 +1,15 @@
 -- mSygnalista - sklep z usługami | skrypt bazy danych
--- Tworzy tabele, widoki, funkcje, procedurę i wyzwalacze oraz wstawia dane testowe.
--- Wymagania: MySQL >= 8.0.16 lub MariaDB >= 10.6, InnoDB, UTF-8.
+-- tworzy tabele, widoki, funkcje, procedurę i wyzwalacze oraz wstawia dane testowe.
+-- wymagania: MySQL >= 8.0.16 lub MariaDB >= 10.6, InnoDB, UTF-8.
 --
--- Import: utwórz pustą bazę (lokalnie albo w panelu hostingu), wybierz ją w phpMyAdmin
+-- import: utwórz pustą bazę (lokalnie albo w panelu hostingu), wybierz ją w phpMyAdmin
 -- i zaimportuj ten plik. Lokalnie można też: mysql -u root -p NAZWA_BAZY < database.sql
--- Skrypt nie zawiera CREATE DATABASE, bo na hostingu bazę zakłada się w panelu.
+-- skrypt nie zawiera CREATE DATABASE, bo na hostingu bazę zakłada się w panelu.
 
+-- połączenie w utf8mb4, żeby polskie znaki z danych testowych trafiły do bazy bez zniekształceń.
+-- obecny sql_mode zapamiętujemy w zmiennej sesji i przywracamy na końcu skryptu. STRICT_TRANS_TABLES
+-- sprawia, że za długi tekst albo zła wartość to błąd, a nie ciche obcięcie, a NO_ZERO_DATE
+-- i NO_ZERO_IN_DATE nie wpuszczają dat typu 0000-00-00.
 SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;
 SET @previous_sql_mode = @@SESSION.sql_mode;
 SET SESSION sql_mode = 'STRICT_TRANS_TABLES,NO_ZERO_DATE,NO_ZERO_IN_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION';
@@ -14,6 +18,9 @@ SET SESSION sql_mode = 'STRICT_TRANS_TABLES,NO_ZERO_DATE,NO_ZERO_IN_DATE,ERROR_F
 -- TABELE
 -- ================================================================
 
+-- uprawnienia oparte na rolach: użytkownik ma role, rola ma uprawnienia.
+-- PHP sprawdza konkretne uprawnienie (np. users.manage), a nie nazwę roli, więc nową rolę
+-- można złożyć z istniejących uprawnień samymi wpisami w role_permissions, bez zmian w kodzie.
 CREATE TABLE roles (
     id SMALLINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     code VARCHAR(40) NOT NULL UNIQUE,
@@ -26,6 +33,8 @@ CREATE TABLE permissions (
     description VARCHAR(255) NOT NULL
 ) ENGINE=InnoDB;
 
+-- tabela łącząca wiele-do-wielu. klucz główny z dwóch kolumn nie pozwala przypisać tego samego
+-- uprawnienia do roli dwa razy i jednocześnie jest indeksem do wyszukiwania uprawnień roli.
 CREATE TABLE role_permissions (
     role_id SMALLINT UNSIGNED NOT NULL,
     permission_id SMALLINT UNSIGNED NOT NULL,
@@ -34,23 +43,34 @@ CREATE TABLE role_permissions (
     FOREIGN KEY (permission_id) REFERENCES permissions(id)
 ) ENGINE=InnoDB;
 
+-- konta wszystkich osób: klientów, inspektorów, pracowników obsługi i administratorów.
+-- email ma UNIQUE, czyli jedno konto na adres. hasło jest tylko jako hash z password_hash().
 CREATE TABLE users (
     id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     first_name VARCHAR(80) NOT NULL,
     last_name VARCHAR(100) NOT NULL,
     email VARCHAR(254) NOT NULL UNIQUE,
     phone VARCHAR(25) NOT NULL,
+    -- ascii_bin: hash składa się wyłącznie ze znaków ASCII, a wielkość liter ma w nim znaczenie.
+    -- porównanie binarne odróżnia a od A, w przeciwieństwie do domyślnego porównania _ci
     password_hash VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    -- NULL = adres niepotwierdzony, data pojawia się po kliknięciu linku z maila
     email_verified_at DATETIME NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    -- CHECK jest egzekwowany od MySQL 8.0.16 (starsze wersje tylko go parsowały). TRIM odrzuca imię
+    -- złożone z samych spacji, LIKE wymusza choćby szkielet adresu x@y.z, a bcrypt daje 60 znaków,
+    -- więc zwykłe hasło wpisane ręcznie do password_hash nie przejdzie. BOOLEAN to w MySQL TINYINT(1),
+    -- dlatego bez ck_user_active dałoby się zapisać np. is_active = 5
     CONSTRAINT ck_user_names CHECK (CHAR_LENGTH(TRIM(first_name)) > 0 AND CHAR_LENGTH(TRIM(last_name)) > 0),
     CONSTRAINT ck_user_contact CHECK (CHAR_LENGTH(TRIM(phone)) >= 7 AND email LIKE '%_@_%._%'),
     CONSTRAINT ck_user_hash CHECK (CHAR_LENGTH(password_hash) >= 60),
     CONSTRAINT ck_user_active CHECK (is_active IN (0,1))
 ) ENGINE=InnoDB;
 
+-- role użytkowników - jedna osoba może mieć kilka ról naraz (np. inspektor i pracownik obsługi).
+-- klucze obce bez ON DELETE działają jak RESTRICT: roli nie usuniemy, dopóki ktoś ją ma.
 CREATE TABLE user_roles (
     user_id BIGINT UNSIGNED NOT NULL,
     role_id SMALLINT UNSIGNED NOT NULL,
@@ -59,6 +79,10 @@ CREATE TABLE user_roles (
     FOREIGN KEY (role_id) REFERENCES roles(id)
 ) ENGINE=InnoDB;
 
+-- każda próba logowania, udana i nieudana. na tej podstawie PHP blokuje logowanie na 15 minut
+-- po 5 złych hasłach dla jednego e-maila albo 20 z jednego IP. IP jako VARBINARY(16), bo inet_pton()
+-- daje 4 bajty dla IPv4 i 16 dla IPv6. indeksy (email, attempted_at) i (ip_address, attempted_at)
+-- pasują do zapytania liczącego próby z ostatnich minut, więc baza nie przegląda całej tabeli.
 CREATE TABLE login_attempts (
     id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     email VARCHAR(254) NOT NULL,
@@ -70,8 +94,11 @@ CREATE TABLE login_attempts (
     CHECK (was_successful IN (0,1))
 ) ENGINE=InnoDB;
 
--- Jednorazowe linki z maili: reset hasła i potwierdzenie adresu e-mail.
--- W bazie jest tylko skrót tokenu (SHA-256), sam token trafia wyłącznie do maila.
+-- jednorazowe linki z maili: reset hasła i potwierdzenie adresu e-mail.
+-- w bazie jest tylko skrót tokenu (SHA-256, surowe 32 bajty w BINARY(32)), sam token trafia wyłącznie
+-- do maila, więc ktoś z wglądem w bazę nie złoży z niej działającego linku. used_at = token zużyty.
+-- ON DELETE CASCADE: usunięcie konta kasuje też jego tokeny. to jedyny kaskadowy klucz obcy w bazie,
+-- reszta jest domyślnie RESTRICT, żeby przy usuwaniu nie zniknęły po cichu zamówienia czy historia.
 CREATE TABLE account_tokens (
     id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     user_id BIGINT UNSIGNED NOT NULL,
@@ -82,11 +109,12 @@ CREATE TABLE account_tokens (
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
     KEY idx_token_user (user_id, purpose, created_at),
+    -- CHECK z listą dozwolonych wartości działa jak prosty typ wyliczeniowy
     CONSTRAINT ck_token_purpose CHECK (purpose IN ('reset_password','verify_email')),
     CONSTRAINT ck_token_expiry CHECK (expires_at > created_at)
 ) ENGINE=InnoDB;
 
--- Dziennik wysłanych maili (bez treści, chyba że wysyłka jest wyłączona - tryb pokazowy).
+-- dziennik wysłanych maili (bez treści, chyba że wysyłka jest wyłączona - tryb pokazowy).
 CREATE TABLE email_log (
     id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     recipient VARCHAR(254) NOT NULL,
@@ -99,8 +127,10 @@ CREATE TABLE email_log (
     CONSTRAINT ck_email_status CHECK (status IN ('sent','failed','logged'))
 ) ENGINE=InnoDB;
 
--- Limity anonimowych akcji (zgłoszenia, sprawdzanie statusu). Zamiast IP trzymamy
--- jednodniowy skrót HMAC(IP + data), a wpisy starsze niż doba są kasowane.
+-- limity anonimowych akcji (zgłoszenia, sprawdzanie statusu, prośby o reset hasła). zamiast IP
+-- trzymamy jednodniowy skrót HMAC(IP + data), a wpisy starsze niż doba są kasowane.
+-- indeks (action_code, key_hash, created_at) obsługuje liczenie wpisów z ostatnich N sekund,
+-- a idx_rate_limit_age przyspiesza sprzątanie starych wierszy po created_at.
 CREATE TABLE rate_limits (
     id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     action_code VARCHAR(30) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
@@ -110,6 +140,8 @@ CREATE TABLE rate_limits (
     KEY idx_rate_limit_age (created_at)
 ) ENGINE=InnoDB;
 
+-- profil inspektora dołączony do konta, relacja 1:1 (user_id ma UNIQUE).
+-- is_active pozwala wyłączyć inspektora bez usuwania, bo do jego wizyt prowadzą klucze obce.
 CREATE TABLE inspectors (
     id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     user_id BIGINT UNSIGNED NOT NULL UNIQUE,
@@ -121,6 +153,8 @@ CREATE TABLE inspectors (
     CONSTRAINT ck_inspector_active CHECK (is_active IN (0,1))
 ) ENGINE=InnoDB;
 
+-- słowniki kategorii: osobno dla usług w sklepie i dla anonimowych zgłoszeń.
+-- CHECK bez nazwy dostaje nazwę wygenerowaną przez MySQL, działa tak samo jak nazwany.
 CREATE TABLE service_categories (
     id SMALLINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     name VARCHAR(120) NOT NULL UNIQUE,
@@ -139,6 +173,9 @@ CREATE TABLE report_categories (
     CHECK (CHAR_LENGTH(TRIM(name)) > 0)
 ) ENGINE=InnoDB;
 
+-- usługi w ofercie. UNIQUE (category_id, name) - ta sama nazwa może się powtórzyć tylko w innej kategorii.
+-- cena jako DECIMAL(10,2), a nie FLOAT, żeby kwoty były dokładne, bez błędów zaokrągleń.
+-- wycofaną usługę oznaczamy is_active = 0 zamiast ją usuwać, bo stare zamówienia nadal na nią wskazują.
 CREATE TABLE services (
     id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     category_id SMALLINT UNSIGNED NOT NULL,
@@ -154,6 +191,8 @@ CREATE TABLE services (
     CONSTRAINT ck_service_active CHECK (is_active IN (0,1))
 ) ENGINE=InnoDB;
 
+-- które usługi prowadzi który inspektor (wiele-do-wielu). para (inspector_id, service_id)
+-- jest kluczem głównym i właśnie na nią wskazuje złożony klucz obcy z tabeli reservations.
 CREATE TABLE inspector_services (
     inspector_id BIGINT UNSIGNED NOT NULL,
     service_id INT UNSIGNED NOT NULL,
@@ -164,6 +203,9 @@ CREATE TABLE inspector_services (
     CHECK (is_active IN (0,1))
 ) ENGINE=InnoDB;
 
+-- grafik tygodniowy: dzień tygodnia 1-7 (poniedziałek-niedziela) i godziny pracy, ważny od valid_from do valid_until.
+-- CHECK pilnuje pojedynczego wiersza (początek przed końcem, poprawny dzień), ale nakładania się
+-- dwóch wierszy nie sprawdzi, bo nie widzi innych wierszy - to robi panel admina przed INSERT.
 CREATE TABLE work_schedules (
     id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     inspector_id BIGINT UNSIGNED NOT NULL,
@@ -179,6 +221,8 @@ CREATE TABLE work_schedules (
     CONSTRAINT ck_schedule_times CHECK (start_time >= '00:00:00' AND start_time < end_time AND end_time <= '23:59:59')
 ) ENGINE=InnoDB;
 
+-- przerwy w ramach konkretnego wiersza grafiku. klucz obcy jest bez CASCADE, więc panel przed
+-- usunięciem grafiku najpierw kasuje jego przerwy, inaczej DELETE zostałby odrzucony.
 CREATE TABLE schedule_breaks (
     id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     schedule_id BIGINT UNSIGNED NOT NULL,
@@ -189,6 +233,8 @@ CREATE TABLE schedule_breaks (
     CHECK (start_time >= '00:00:00' AND start_time < end_time AND end_time <= '23:59:59')
 ) ENGINE=InnoDB;
 
+-- wyjątkowy grafik na konkretną datę (np. dyżur w sobotę). jeśli na dany dzień jest taki wpis,
+-- zastępuje on zwykły grafik tygodniowy i ma pierwszeństwo przed świętem.
 CREATE TABLE availability_overrides (
     id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     inspector_id BIGINT UNSIGNED NOT NULL,
@@ -201,6 +247,8 @@ CREATE TABLE availability_overrides (
     CHECK (start_time >= '00:00:00' AND start_time < end_time AND end_time <= '23:59:59')
 ) ENGINE=InnoDB;
 
+-- urlopy, zwolnienia i szkolenia - wycinane z godzin pracy. created_by zapisuje, kto wpisał nieobecność.
+-- indeks (inspector_id, starts_at, ends_at) pod pytanie, czy inspektor jest nieobecny w danym czasie.
 CREATE TABLE inspector_absences (
     id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     inspector_id BIGINT UNSIGNED NOT NULL,
@@ -216,11 +264,17 @@ CREATE TABLE inspector_absences (
     CHECK (absence_type IN ('vacation','sick_leave','training','other'))
 ) ENGINE=InnoDB;
 
+-- święta - bez wyjątkowego dyżuru w te dni nie ma wolnych terminów. data jest kluczem głównym.
 CREATE TABLE holidays (
     holiday_date DATE PRIMARY KEY,
     name VARCHAR(150) NOT NULL
 ) ENGINE=InnoDB;
 
+-- słowniki statusów. krótki kod tekstowy jest kluczem głównym, więc w reservations od razu widać
+-- np. pending albo cancelled zamiast liczby. ascii_bin: kody mają tylko łacińskie litery, zajmują
+-- 1 bajt na znak (utf8mb4 liczy do 4, więc indeks byłby większy), a porównanie binarne jest szybkie
+-- i odróżnia wielkość liter. kolumny wskazujące na kod muszą mieć ten sam zestaw znaków
+-- i porównanie, inaczej MySQL nie utworzy klucza obcego - dlatego wszędzie jest ascii_bin.
 CREATE TABLE reservation_statuses (
     code VARCHAR(20) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
     name VARCHAR(80) NOT NULL UNIQUE,
@@ -233,6 +287,9 @@ CREATE TABLE report_statuses (
     CHECK (code IN ('new','in_review','resolved','rejected'))
 ) ENGINE=InnoDB;
 
+-- zamówienia (wizyty). price_at_booking zapamiętuje cenę z chwili zamówienia, więc późniejsza zmiana
+-- cennika nie zmienia starych zamówień. changed_by i change_reason opisują ostatnią zmianę,
+-- a triggery przepisują je do reservation_status_history.
 CREATE TABLE reservations (
     id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     client_id BIGINT UNSIGNED NOT NULL,
@@ -248,17 +305,28 @@ CREATE TABLE reservations (
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     FOREIGN KEY (client_id) REFERENCES users(id),
+    -- złożony klucz obcy: para inspektor + usługa musi istnieć w inspector_services. dwa osobne klucze
+    -- (do inspectors i do services) przepuściłyby wizytę u inspektora, który tej usługi nie prowadzi
     FOREIGN KEY (inspector_id, service_id) REFERENCES inspector_services(inspector_id, service_id),
     FOREIGN KEY (status_code) REFERENCES reservation_statuses(code),
     FOREIGN KEY (changed_by) REFERENCES users(id),
+    -- indeksy pod typowe zapytania: kalendarz inspektora (wolne terminy i kolizje), historia zamówień
+    -- klienta oraz wyszukiwanie po statusie i dacie (np. oczekujące wizyty z minionym terminem)
     KEY idx_reservation_calendar (inspector_id, starts_at, ends_at),
     KEY idx_reservation_client (client_id, starts_at),
     KEY idx_reservation_status_date (status_code, starts_at),
+    -- wizyta kończy się po początku i tego samego dnia. nakładania się wizyt nie da się zapisać w CHECK,
+    -- bo nie może on zawierać podzapytań ani funkcji składowanych - tym zajmuje się trigger
     CONSTRAINT ck_reservation_period CHECK (ends_at > starts_at AND DATE(starts_at) = DATE(ends_at)),
     CONSTRAINT ck_reservation_price CHECK (price_at_booking >= 0),
     CONSTRAINT ck_reservation_reason CHECK (CHAR_LENGTH(TRIM(change_reason)) > 0)
 ) ENGINE=InnoDB;
 
+-- anonimowe zgłoszenia. nie ma tu żadnej kolumny z danymi zgłaszającego ani jego IP - dostęp do sprawy
+-- daje tylko token, a w bazie leży jego skrót SHA-256 (token_hash, UNIQUE daje też indeks do wyszukiwania).
+-- changed_by może być NULL, bo przy przyjęciu zgłoszenia nikt nie jest zalogowany, a domyślny
+-- change_reason trafia przez trigger do pierwszego wpisu historii. idx_report_queue pasuje do listy
+-- spraw inspektora (przydział, status, data).
 CREATE TABLE reports (
     id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     category_id SMALLINT UNSIGNED NOT NULL,
@@ -284,6 +352,9 @@ CREATE TABLE reports (
     CHECK (CHAR_LENGTH(TRIM(change_reason)) > 0)
 ) ENGINE=InnoDB;
 
+-- załączniki do zgłoszeń. plik leży na dysku poza katalogiem public pod losową nazwą (storage_key),
+-- oryginalna nazwa jest tylko tutaj. sha256 to skrót zawartości z chwili przyjęcia pliku.
+-- CHECK na mime_type powtarza białą listę z PHP, a limit 20 MB jest luźniejszy niż 10 MB w aplikacji.
 CREATE TABLE report_attachments (
     id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     report_id BIGINT UNSIGNED NOT NULL,
@@ -300,6 +371,10 @@ CREATE TABLE report_attachments (
     CHECK (scan_status IN ('pending','clean','blocked'))
 ) ENGINE=InnoDB;
 
+-- historia statusów wizyt. wiersze dopisują wyłącznie triggery po INSERT i UPDATE na reservations,
+-- a triggery na samej historii blokują jej edycję i usuwanie. old_status_code = NULL oznacza pierwszy
+-- wpis (utworzenie wizyty), CHECK nie pozwala zapisać zmiany na ten sam status. indeks
+-- (reservation_id, changed_at, id) pasuje do wyświetlania historii posortowanej po czasie.
 CREATE TABLE reservation_status_history (
     id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     reservation_id BIGINT UNSIGNED NOT NULL,
@@ -316,6 +391,7 @@ CREATE TABLE reservation_status_history (
     CHECK (old_status_code IS NULL OR old_status_code <> new_status_code)
 ) ENGINE=InnoDB;
 
+-- to samo dla zgłoszeń. zgłaszający widzi z tej tabeli tylko statusy i daty (public/status.php).
 CREATE TABLE report_status_history (
     id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     report_id BIGINT UNSIGNED NOT NULL,
@@ -332,6 +408,9 @@ CREATE TABLE report_status_history (
     CHECK (old_status_code IS NULL OR old_status_code <> new_status_code)
 ) ENGINE=InnoDB;
 
+-- log działań w panelu: kto, co i na jakim obiekcie. entity_type + entity_id to luźne wskazanie bez klucza
+-- obcego, bo dotyczy różnych tabel (przy akcjach zbiorczych, np. eksporcie CSV, entity_id = 0).
+-- tabela tylko do dopisywania - pilnują tego triggery niżej.
 CREATE TABLE audit_logs (
     id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     actor_id BIGINT UNSIGNED NOT NULL,
@@ -349,12 +428,19 @@ CREATE TABLE audit_logs (
 -- FUNKCJE, PROCEDURA I WYZWALACZE
 -- ================================================================
 
+-- DELIMITER to polecenie klienta (mysql, phpMyAdmin), serwer go w ogóle nie dostaje. ciało funkcji,
+-- procedury i triggera zawiera średniki, więc gdyby średnik nadal kończył instrukcję, klient wysłałby
+-- CREATE FUNCTION ucięte w środku BEGIN ... END. dlatego do końca sekcji instrukcję kończą dwa znaki
+-- dolara, a na dole sekcji wracamy do średnika.
 DELIMITER $$
 
--- Czy inspektor ma już aktywną wizytę nachodzącą na podany przedział?
--- Przedziały kolidują, gdy nowy zaczyna się przed końcem istniejącego i kończy po jego początku
--- (wizyta 10:00-11:00 nie koliduje z 9:00-10:00 ani z 11:00-12:00).
--- Używana w wyzwalaczach trg_reservation_before_insert i trg_reservation_before_update.
+-- czy inspektor ma już aktywną (oczekującą lub potwierdzoną) wizytę nachodzącą na podany przedział?
+-- przedziały kolidują, gdy nowy zaczyna się przed końcem istniejącego i kończy po jego początku
+-- (wizyta 10:00-11:00 nie koliduje z 9:00-10:00 ani z 11:00-12:00, bo porównania są ostre).
+-- p_pomin to id wizyty, której nie liczymy - przy zmianie terminu wizyta nie koliduje sama ze sobą.
+-- READS SQL DATA: funkcja tylko czyta dane. przy włączonym binlogu MySQL wymaga takiej deklaracji
+-- (albo DETERMINISTIC / NO SQL), inaczej odrzuci CREATE FUNCTION. EXISTS kończy na pierwszym trafieniu.
+-- używana w wyzwalaczach trg_reservation_before_insert i trg_reservation_before_update.
 CREATE FUNCTION fn_termin_zajety(p_inspektor BIGINT UNSIGNED, p_od DATETIME, p_do DATETIME, p_pomin BIGINT UNSIGNED)
 RETURNS BOOLEAN
 READS SQL DATA
@@ -368,7 +454,8 @@ BEGIN
     );
 END$$
 
--- Łączna wartość zamówień klienta (bez anulowanych) - historia zamówień i lista klientów.
+-- łączna wartość zamówień klienta (bez anulowanych) - historia zamówień i lista klientów.
+-- SUM z zera wierszy zwraca NULL, więc COALESCE zamienia to na 0 dla klienta bez zamówień.
 CREATE FUNCTION fn_wartosc_zamowien(p_klient BIGINT UNSIGNED)
 RETURNS DECIMAL(10,2)
 READS SQL DATA
@@ -379,8 +466,12 @@ BEGIN
     );
 END$$
 
--- Anuluje oczekujące wizyty, których termin już minął, i zwraca ich liczbę.
--- Wywoływana z panelu administratora (przycisk na stronie startowej).
+-- anuluje oczekujące wizyty, których termin już minął (nikt ich nie potwierdził), i zwraca ich liczbę.
+-- IN p_kto to osoba uruchamiająca (trafia do changed_by, a dalej do historii), OUT p_liczba to wynik
+-- oddawany wywołującemu przez zmienną. ROW_COUNT() zaraz po UPDATE daje liczbę faktycznie zmienionych
+-- wierszy. MODIFIES SQL DATA deklaruje, że procedura zmienia dane. każda zmiana statusu przechodzi
+-- przez trigger AFTER UPDATE, więc trafia do historii jak zwykła zmiana z panelu.
+-- wywoływana z panelu administratora (przycisk na stronie startowej).
 CREATE PROCEDURE sp_anuluj_przeterminowane(IN p_kto BIGINT UNSIGNED, OUT p_liczba INT)
 MODIFIES SQL DATA
 BEGIN
@@ -391,8 +482,12 @@ BEGIN
     SET p_liczba = ROW_COUNT();
 END$$
 
--- Ostatnia linia obrony przed podwójną rezerwacją: nawet zapis z pominięciem aplikacji
+-- ostatnia linia obrony przed podwójną rezerwacją: nawet zapis z pominięciem aplikacji
 -- (np. ręczny INSERT w phpMyAdmin) nie wstawi wizyty w zajęty termin.
+-- BEFORE, bo sprawdzamy, zanim wiersz trafi do tabeli, a NEW to wstawiany wiersz. trigger może czytać
+-- własną tabelę (zabronione jest tylko jej modyfikowanie), a nowej wizyty jeszcze w niej nie ma,
+-- więc p_pomin = NULL. SIGNAL SQLSTATE 45000 to błąd zdefiniowany przez nas - przerywa całą instrukcję,
+-- a PHP dostaje PDOException. jednoczesne kliknięcia rozstrzyga dodatkowo blokada FOR UPDATE w PHP.
 CREATE TRIGGER trg_reservation_before_insert
     BEFORE INSERT ON reservations FOR EACH ROW
 BEGIN
@@ -402,7 +497,10 @@ BEGIN
     END IF;
 END$$
 
--- Zmiana terminu albo przywrócenie anulowanej wizyty też nie może wejść w zajęty termin.
+-- zmiana terminu, inspektora albo przywrócenie anulowanej wizyty też nie może wejść w zajęty termin.
+-- OLD to wiersz przed zmianą, NEW po zmianie. sprawdzamy tylko, gdy zmienia się coś, co wpływa na kolizję,
+-- więc zwykłe potwierdzenie czy anulowanie nie odpala zapytania. OLD.id idzie jako p_pomin, bo stara
+-- wersja tej wizyty nadal jest w tabeli i zawsze kolidowałaby sama ze sobą.
 CREATE TRIGGER trg_reservation_before_update
     BEFORE UPDATE ON reservations FOR EACH ROW
 BEGIN
@@ -414,14 +512,17 @@ BEGIN
     END IF;
 END$$
 
--- E-mail zawsze małymi literami i bez spacji - UNIQUE działa wtedy niezależnie od tego,
--- jak ktoś wpisał adres (także przy imporcie danych z pominięciem formularza).
+-- e-mail zawsze małymi literami i bez spacji na brzegach. BEFORE INSERT może zmienić NEW przed zapisem,
+-- więc w bazie jest jedna postać adresu niezależnie od tego, jak ktoś go wpisał (także przy imporcie
+-- danych z pominięciem formularza), a UNIQUE i logowanie porównują zawsze to samo.
 CREATE TRIGGER trg_users_before_insert
     BEFORE INSERT ON users FOR EACH ROW
 BEGIN
     SET NEW.email = LOWER(TRIM(NEW.email));
 END$$
 
+-- to samo przy edycji, a do tego zmiana adresu zeruje email_verified_at. NEW.email porównujemy
+-- z OLD.email już po normalizacji, więc zmiana samej wielkości liter nie kasuje potwierdzenia.
 CREATE TRIGGER trg_users_before_update
     BEFORE UPDATE ON users FOR EACH ROW
 BEGIN
@@ -432,6 +533,10 @@ BEGIN
     END IF;
 END$$
 
+-- historię statusów zapisuje baza, a nie PHP - żadna ścieżka w aplikacji jej nie pominie.
+-- AFTER INSERT, bo dopiero po zapisie NEW.id ma wartość z AUTO_INCREMENT (w BEFORE byłoby 0),
+-- a wpis powstaje tylko wtedy, gdy wiersz naprawdę się zapisał. trigger pisze do innej tabeli,
+-- więc nie ma problemu z modyfikowaniem tabeli, na której działa.
 CREATE TRIGGER trg_reservation_insert_history
     AFTER INSERT ON reservations FOR EACH ROW
 BEGIN
@@ -440,6 +545,9 @@ BEGIN
     VALUES (NEW.id, NULL, NEW.status_code, NEW.changed_by, NEW.change_reason);
 END$$
 
+-- wpis tylko przy zmianie statusu (OLD.status_code różny od NEW.status_code), sama zmiana komentarza
+-- nie tworzy wiersza historii. trigger działa w tej samej transakcji co UPDATE, więc wycofanie zmiany
+-- wycofuje też wpis w historii.
 CREATE TRIGGER trg_reservation_update_history
     AFTER UPDATE ON reservations FOR EACH ROW
 BEGIN
@@ -450,6 +558,8 @@ BEGIN
     END IF;
 END$$
 
+-- analogicznie dla zgłoszeń: pierwszy wpis z domyślnym powodem przyjęcia i changed_by = NULL,
+-- bo zgłaszający jest anonimowy.
 CREATE TRIGGER trg_report_insert_history
     AFTER INSERT ON reports FOR EACH ROW
 BEGIN
@@ -458,6 +568,7 @@ BEGIN
     VALUES (NEW.id, NULL, NEW.status_code, NEW.changed_by, NEW.change_reason);
 END$$
 
+-- kolejne zmiany statusu zgłoszenia (inspektor albo administrator).
 CREATE TRIGGER trg_report_update_history
     AFTER UPDATE ON reports FOR EACH ROW
 BEGIN
@@ -468,6 +579,10 @@ BEGIN
     END IF;
 END$$
 
+-- historia i log audytu są tylko do dopisywania. BEFORE UPDATE i BEFORE DELETE z samym SIGNAL
+-- odrzucają każdą próbę edycji albo usunięcia wiersza, także z phpMyAdmin, więc nie da się
+-- po cichu zatrzeć śladów. przed TRUNCATE i DROP TABLE triggery nie chronią (TRUNCATE nie
+-- odpala triggerów DELETE) - to już kwestia uprawnień konta w bazie.
 CREATE TRIGGER trg_reservation_status_history_no_update
     BEFORE UPDATE ON reservation_status_history FOR EACH ROW
 BEGIN
@@ -510,8 +625,12 @@ DELIMITER ;
 -- WIDOKI
 -- ================================================================
 
--- Oferta widoczna dla klientów: aktywne usługi z aktywnych kategorii
+-- oferta widoczna dla klientów: aktywne usługi z aktywnych kategorii
 -- i liczba aktywnych inspektorów, którzy je prowadzą (0 = chwilowo niedostępna).
+-- LEFT JOIN, żeby usługa bez inspektora nie znikała z wyniku. warunki is_active są w ON, a nie w WHERE -
+-- w WHERE odrzuciłyby wiersze z NULL i LEFT JOIN działałby jak zwykły JOIN. COUNT(i.id) liczy tylko
+-- niepuste wartości, więc brak inspektora daje 0 (COUNT(*) dałby 1). GROUP BY zwija wiersze
+-- do jednego na usługę i wymienia wszystkie kolumny spoza COUNT, więc działa też w MariaDB.
 CREATE VIEW v_oferta AS
 SELECT s.id, s.name, s.description, s.duration_minutes, s.price,
        c.id AS category_id, c.name AS category_name,
@@ -523,8 +642,10 @@ LEFT JOIN inspectors i ON i.id = isv.inspector_id AND i.is_active = 1
 WHERE s.is_active = 1
 GROUP BY s.id, s.name, s.description, s.duration_minutes, s.price, c.id, c.name;
 
--- Zamówienia (wizyty) z nazwami zamiast identyfikatorów - listy w panelach klienta,
+-- zamówienia (wizyty) z nazwami zamiast identyfikatorów - listy w panelach klienta,
 -- inspektora i administratora oraz eksport CSV.
+-- zwykłe JOIN-y wystarczą, bo każda kolumna łącząca jest NOT NULL i chroniona kluczem obcym (inspektor
+-- i usługa przez inspector_services), więc żadna wizyta nie wypadnie. users występuje dwa razy pod różnymi aliasami: k to klient, iu to konto inspektora.
 CREATE VIEW v_zamowienia AS
 SELECT r.id, r.starts_at, r.ends_at, r.status_code, rs.name AS status_name,
        r.price_at_booking, r.comment, r.created_at,
@@ -539,7 +660,10 @@ JOIN inspectors i ON i.id = r.inspector_id
 JOIN users iu ON iu.id = i.user_id
 JOIN services s ON s.id = r.service_id;
 
--- Liczniki na stronę startową panelu administratora (jeden wiersz).
+-- liczniki na stronę startową panelu administratora (jeden wiersz).
+-- każda kolumna to osobne podzapytanie skalarne, dlatego główny SELECT nie ma FROM. COALESCE, bo SUM
+-- bez wierszy daje NULL. DATE_FORMAT z CURDATE() i dniem 01 to pierwszy dzień bieżącego miesiąca,
+-- a klienci to konta z rolą citizen.
 CREATE VIEW v_statystyki AS
 SELECT
     (SELECT COUNT(*) FROM users u JOIN user_roles ur ON ur.user_id = u.id JOIN roles ro ON ro.id = ur.role_id
@@ -556,6 +680,10 @@ SELECT
 -- DANE TESTOWE
 -- ================================================================
 
+-- dane testowe w jednej transakcji: wchodzą wszystkie albo żadne (błąd przerywa import przed COMMIT,
+-- a niezatwierdzone zmiany są wycofywane). tabele tworzymy wcześniej, poza transakcją, bo CREATE TABLE
+-- i tak wykonuje w MySQL niejawny COMMIT. kolejność INSERT-ów wynika z kluczy obcych - wiersz może
+-- wskazywać tylko na coś, co już jest w bazie (np. statusy wstawiamy przed wizytami).
 START TRANSACTION;
 
 INSERT INTO roles (id,code,name) VALUES
@@ -573,9 +701,12 @@ INSERT INTO permissions (id,code,description) VALUES
     (10,'report.manage_all','Zarządzanie i przydzielanie zgłoszeń'),
     (11,'audit.read','Odczyt audytu');
 INSERT INTO role_permissions VALUES (1,1),(1,2),(1,3),(2,4),(2,5);
+-- administrator dostaje wszystkie uprawnienia jednym INSERT ... SELECT
 INSERT INTO role_permissions SELECT 3,id FROM permissions;
 -- pracownik obsługi: oferta, grafik i wszystkie zamówienia, bez kont użytkowników, zgłoszeń i logu
 INSERT INTO role_permissions VALUES (4,6),(4,8),(4,9);
+-- wszystkie konta testowe mają ten sam hash bcrypt (koszt 10), hasło jest w README.
+-- konto 8 jest zablokowane (is_active = 0), żeby dało się sprawdzić odmowę logowania.
 INSERT INTO users (id,first_name,last_name,email,phone,password_hash,is_active) VALUES
 
     (1,'Alicja','Administratorska','admin@example.test','+48000000001','$2y$10$U.vI48CxvqTFjsEny.GCTOUqIPkGk5dx0Dtz0XaB0D/wGm6CC2HTO',1),
@@ -645,6 +776,9 @@ INSERT INTO reservation_statuses VALUES ('pending','Oczekująca'),('confirmed','
     ('completed','Zrealizowana'),('cancelled','Anulowana');
 INSERT INTO report_statuses VALUES ('new','Nowe'),('in_review','W trakcie analizy'),
     ('resolved','Rozpatrzone'),('rejected','Odrzucone');
+-- wizyty przechodzą przez triggery: kolizja jest sprawdzana, a historia statusów buduje się sama.
+-- wizyta 3 zaczyna się o 11:00, dokładnie gdy kończy się wizyta 2, i trigger jej nie blokuje.
+-- kolejne UPDATE-y (np. wizyta 6: potwierdzona, potem zrealizowana) dają kilka wpisów historii.
 INSERT INTO reservations (id,client_id,inspector_id,service_id,starts_at,ends_at,price_at_booking,changed_by,change_reason) VALUES
     (1,5,1,1,'2026-09-21 09:00','2026-09-21 09:30',80.00,5,'Rezerwacja klienta'),
     (2,6,1,2,'2026-09-21 10:00','2026-09-21 11:00',150.00,6,'Rezerwacja klienta'),
@@ -658,6 +792,7 @@ UPDATE reservations SET status_code='confirmed',changed_by=2,change_reason='Potw
 UPDATE reservations SET status_code='confirmed',changed_by=4,change_reason='Potwierdzenie wizyty historycznej' WHERE id=6;
 UPDATE reservations SET status_code='completed',changed_by=4,change_reason='Konsultacja została zakończona' WHERE id=6;
 UPDATE reservations SET status_code='cancelled',changed_by=5,change_reason='Klient zrezygnował' WHERE id=4;
+-- tokeny demonstracyjne: UNHEX(SHA2(token, 256)) daje te same 32 bajty co hash(sha256, token, true) w PHP.
 INSERT INTO reports (id,category_id,token_hash,title,description,incident_at,incident_location) VALUES
     (1,1,UNHEX(SHA2('demo-msygnalista-01',256)),'Przykład: zaległe wynagrodzenie','Fikcyjny opis niewypłaconego wynagrodzenia do testów systemu.','2026-09-10 10:00','Miejscowość demonstracyjna'),
     (2,2,UNHEX(SHA2('demo-msygnalista-02',256)),'Przykład: niebezpieczny manewr','Fikcyjny opis niebezpiecznego zdarzenia drogowego do testów.','2026-09-12 15:00','Ulica Testowa'),
@@ -678,4 +813,5 @@ INSERT INTO audit_logs (actor_id,action_code,entity_type,entity_id,description) 
     (4,'reservation.status_change','reservations',6,'Zakończenie konsultacji');
 COMMIT;
 
+-- przywrócenie sql_mode sprzed importu
 SET SESSION sql_mode = @previous_sql_mode;

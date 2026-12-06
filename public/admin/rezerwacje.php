@@ -18,9 +18,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $nowy = pole('status');
     $powod = pole('powod');
 
+    // status z białej listy; czy przejście jest dozwolone z obecnego statusu, sprawdza zmienStatusRezerwacji
     if (!$id || !array_key_exists($nowy, STATUSY_REZERWACJI)) {
         bladStrony(400, 'Nieprawidłowe dane formularza.');
     }
+    // powód trafia do change_reason VARCHAR(255) i dalej do historii - przycinamy go, a pusty zastępujemy
+    // domyślnym, bo CHECK w bazie nie przyjmie pustego powodu
     if (mb_strlen($powod) > 255) {
         $powod = mb_substr($powod, 0, 255);
     }
@@ -29,6 +32,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     $blad = zmienStatusRezerwacji($id, $nowy, $powod);
+    // mail do klienta tylko przy potwierdzeniu i anulowaniu
     if ($blad === null && in_array($nowy, ['confirmed', 'cancelled'], true)) {
         powiadomOZamowieniu($id, $nowy);
     }
@@ -40,6 +44,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'Status rezerwacji #' . $id . ' -> ' . STATUSY_REZERWACJI[$nowy] . ' (' . $powod . ')');
         komunikat('sukces', 'Zmieniono status rezerwacji na „' . STATUSY_REZERWACJI[$nowy] . '”.');
     }
+    // POST/redirect/GET - odświeżenie strony nie wyśle formularza drugi raz
     przekieruj('admin/rezerwacje.php?id=' . $id);
 }
 
@@ -58,6 +63,7 @@ if (isset($_GET['id'])) {
         bladStrony(404, 'Nie znaleziono rezerwacji.');
     }
 
+    // LEFT JOIN do users, bo changed_by w historii może być NULL
     $historia = db()->prepare(
         'SELECT h.old_status_code, h.new_status_code, h.reason, h.changed_at, u.first_name, u.last_name
          FROM reservation_status_history h
@@ -148,6 +154,7 @@ if (isset($_GET['id'])) {
 }
 
 // --- lista z filtrami ---
+// is_string odrzuca tablice z adresu (np. status[]=x), których nie da się użyć jako tekstu
 $filtry = [
     'od' => is_string($_GET['od'] ?? null) ? $_GET['od'] : '',
     'do' => is_string($_GET['do'] ?? null) ? $_GET['do'] : '',
@@ -162,6 +169,9 @@ function poprawnaData(string $d): bool
     return $data !== false && $data->format('Y-m-d') === $d;
 }
 
+// WHERE składamy wyłącznie z kawałków SQL napisanych w kodzie - z adresu bierzemy tylko wartości
+// i zawsze jako parametry :nazwa, więc SQL injection nie ma jak wejść. filtr, który nie przejdzie
+// walidacji, jest pomijany i czyszczony, żeby formularz nie pokazywał wartości, która niczego nie filtruje
 $warunki = [];
 $parametry = [];
 
@@ -172,6 +182,7 @@ if (poprawnaData($filtry['od'])) {
     $filtry['od'] = '';
 }
 if (poprawnaData($filtry['do'])) {
+    // mniej niż następny dzień zamiast do 23:59:59 - obejmuje cały dzień końcowy
     $warunki[] = 'r.starts_at < :do + INTERVAL 1 DAY';
     $parametry['do'] = $filtry['do'];
 } else {
@@ -188,6 +199,9 @@ if ($filtry['inspektor'] !== null) {
     $parametry['inspektor'] = $filtry['inspektor'];
 }
 if ($filtry['szukaj'] !== '') {
+    // addcslashes ucieka % i _ (w LIKE to symbole wieloznaczne) oraz backslash, więc szukany tekst jest dosłowny.
+    // szukaj1 i szukaj2 to ta sama wartość - przy prawdziwych prepared statements jednego nazwanego
+    // parametru nie można użyć w zapytaniu dwa razy
     $warunki[] = '(CONCAT(r.klient_imie, \' \', r.klient_nazwisko) LIKE :szukaj1 OR r.klient_email LIKE :szukaj2)';
     $wzor = '%' . addcslashes($filtry['szukaj'], '%_\\') . '%';
     $parametry['szukaj1'] = $wzor;
@@ -198,9 +212,14 @@ $gdzie = $warunki ? 'WHERE ' . implode(' AND ', $warunki) : '';
 // lista, licznik i eksport korzystają z widoku v_zamowienia (nazwy zamiast identyfikatorów)
 $zlaczenia = 'FROM v_zamowienia r';
 
-// eksport do CSV z tymi samymi filtrami co lista (Excel: średnik i BOM dla polskich znaków)
+// eksport do CSV z tymi samymi filtrami co lista (Excel: średnik i BOM dla polskich znaków).
+// polski Excel oczekuje średnika jako separatora, a BOM (bajty EF BB BF na początku pliku) mówi mu,
+// że plik jest w UTF-8 - bez tego polskie litery wyświetlają się jako krzaki
 if (($_GET['eksport'] ?? '') === 'csv') {
-    // komórka zaczynająca się od = + - @ byłaby w Excelu formułą
+    // komórka zaczynająca się od = + - @ byłaby w Excelu formułą.
+    // np. nazwisko w postaci formuły wpisane przy rejestracji wykonałoby się u admina po otwarciu pliku
+    // (CSV injection). apostrof na początku każe traktować komórkę jako tekst. chronimy pola tekstowe
+    // wpisywane przez ludzi - id, daty i ceny pochodzą z bazy w ustalonym formacie
     $bezFormuly = fn (string $w): string => preg_match('/^[=+\-@\t\r]/', $w) ? "'" . $w : $w;
 
     $wiersze = db()->prepare(
@@ -212,11 +231,14 @@ if (($_GET['eksport'] ?? '') === 'csv') {
     );
     $wiersze->execute($parametry);
 
+    // eksport danych osobowych klientów zostaje w logu audytu
     zapiszAudyt('reservation.export', 'reservations', 0, 'Eksport rezerwacji do CSV');
 
     header('Content-Type: text/csv; charset=utf-8');
     header('Content-Disposition: attachment; filename="rezerwacje-' . date('Y-m-d') . '.csv"');
 
+    // php://output pisze prosto do odpowiedzi HTTP, wiersze idą po kolei bez budowania całego pliku w pamięci.
+    // pusty ostatni argument fputcsv wyłącza znak ucieczki - pola są tylko cytowane, tak jak czyta je Excel
     $plik = fopen('php://output', 'w');
     fwrite($plik, "\xEF\xBB\xBF");
     fputcsv($plik, ['ID', 'Początek', 'Koniec', 'Status', 'Cena', 'Usługa', 'Klient', 'E-mail', 'Inspektor'], ';', '"', '');
@@ -231,10 +253,13 @@ if (($_GET['eksport'] ?? '') === 'csv') {
     exit;
 }
 
+// licznik z tym samym WHERE i parametrami, potrzebny do stronicowania
 $ile = db()->prepare("SELECT COUNT(*) $zlaczenia $gdzie");
 $ile->execute($parametry);
 $wszystkich = (int) $ile->fetchColumn();
 
+// numer strony z adresu przycinamy do istniejącego zakresu. LIMIT i OFFSET to liczby policzone w PHP,
+// a nie tekst z adresu, więc można je bezpiecznie dokleić do SQL
 $stron = max(1, (int) ceil($wszystkich / NA_STRONE));
 $strona = filter_var($_GET['strona'] ?? 1, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: 1;
 $strona = min($strona, $stron);
@@ -254,7 +279,7 @@ $inspektorzy = db()->query(
     'SELECT i.id, u.first_name, u.last_name FROM inspectors i JOIN users u ON u.id = i.user_id ORDER BY u.last_name'
 )->fetchAll();
 
-// link do innej strony z zachowaniem filtrów
+// link do innej strony z zachowaniem filtrów - array_filter wyrzuca puste, http_build_query koduje wartości
 function linkStrony(array $filtry, int $strona): string
 {
     $parametry = array_filter($filtry + ['strona' => $strona], fn ($w) => $w !== '' && $w !== null);

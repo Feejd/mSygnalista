@@ -2,11 +2,16 @@
 require_once __DIR__ . '/../includes/init.php';
 require_once __DIR__ . '/../includes/rezerwacje.php';
 require_once __DIR__ . '/../includes/poczta.php';
+// no-store: przeglądarka nie trzyma kopii strony, więc "wstecz" nie pokaże nieaktualnych wolnych godzin
 header('Cache-Control: no-store');
 
-// Kolejność z wytycznych: usługa -> inspektor -> data -> godzina -> potwierdzenie.
-// Każdy krok to parametr w adresie, każdy jest sprawdzany na serwerze od nowa.
+// kolejność z wytycznych: usługa -> inspektor -> data -> godzina -> potwierdzenie.
+// każdy krok to parametr w adresie (?usluga=..&inspektor=..&data=..&godzina=..), więc można
+// wrócić linkiem albo odświeżyć stronę. przy każdym żądaniu wszystkie parametry są sprawdzane
+// od nowa, bo adres można ręcznie zmienić - nie ufamy temu, co było wybrane wcześniej.
 
+// niezalogowanego odsyłamy do logowania, ale zapamiętujemy w sesji wybraną usługę,
+// żeby po zalogowaniu mógł wrócić do rezerwacji bez szukania jej od nowa
 if (!zalogowany()) {
     $id = filter_var($_GET['usluga'] ?? null, FILTER_VALIDATE_INT);
     if ($id) {
@@ -15,16 +20,21 @@ if (!zalogowany()) {
     komunikat('blad', 'Zaloguj się, aby umówić konsultację.');
     przekieruj('logowanie.php');
 }
+// rezerwować może tylko konto obywatela (nie inspektor ani admin)
 wymagajRoli(ROLA_OBYWATEL);
 
 $klientId = (int) aktualnyUzytkownik()['id'];
 
 // --- przełożenie wizyty: rezerwacja.php?przeloz=ID ---
-// usługa i inspektor zostają te same, klient wybiera tylko nowy dzień i godzinę
+// usługa i inspektor zostają te same, klient wybiera tylko nowy dzień i godzinę.
+// FILTER_VALIDATE_INT z min_range zwraca false dla "abc", "0", "-3" itp., a ?: null zamienia
+// to na null, czyli "zwykła rezerwacja"
 $przekladana = null;
 $przelozId = filter_var($_GET['przeloz'] ?? $_POST['przeloz'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: null;
 
 if ($przelozId !== null) {
+    // client_id w WHERE: cudza wizyta wygląda tak samo jak nieistniejąca (ochrona przed IDOR),
+    // do tego tylko aktywne i jeszcze nie rozpoczęte
     $zapytanie = db()->prepare(
         "SELECT id, service_id, inspector_id, starts_at, ends_at, comment FROM reservations
          WHERE id = :id AND client_id = :klient AND status_code IN ('pending', 'confirmed') AND starts_at > NOW()"
@@ -38,10 +48,14 @@ if ($przelozId !== null) {
     }
 }
 
-// parametr dokładany do każdego linku w trybie przełożenia
+// parametr dokładany do każdego linku w trybie przełożenia, żeby klient nie wypadł z tego trybu
+// po kliknięciu w dzień czy godzinę. $GLOBALS, bo funkcja adresKroku() niżej nie widzi zwykłych
+// zmiennych skryptu (funkcja w PHP ma własny zakres zmiennych)
 $GLOBALS['parametryPrzelozenia'] = $przelozId !== null ? ['przeloz' => $przelozId] : [];
 
 // --- krok 1: usługa ---
+// przy przełożeniu usługa pochodzi z bazy, a nie z adresu - klient nie podmieni jej na inną.
+// najpierw GET (linki), potem POST (formularz potwierdzenia)
 $uslugaId = $przekladana !== null
     ? (int) $przekladana['service_id']
     : filter_var($_GET['usluga'] ?? $_POST['usluga'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
@@ -53,11 +67,13 @@ if (!czyAktywnaUsluga($uslugaId)) {
     przekieruj('uslugi.php');
 }
 
+// ta sama zmienna najpierw trzyma zapytanie, potem wiersz usługi
 $usluga = db()->prepare('SELECT id, name, duration_minutes, price FROM services WHERE id = :id');
 $usluga->execute(['id' => $uslugaId]);
 $usluga = $usluga->fetch();
 
 // --- krok 2: inspektor (tylko ci, którzy wykonują tę usługę) ---
+// i.user_id <> :klient - inspektor z kontem obywatela nie zobaczy na liście samego siebie
 $inspektorzy = db()->prepare(
     'SELECT i.id, i.institution, i.description, u.first_name, u.last_name
      FROM inspector_services isv
@@ -72,6 +88,8 @@ $inspektorzy = $inspektorzy->fetchAll();
 $inspektorId = $przekladana !== null
     ? (int) $przekladana['inspector_id']
     : (filter_var($_GET['inspektor'] ?? $_POST['inspektor'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: null);
+// inspektor z adresu jest przyjęty tylko wtedy, gdy jest na liście dozwolonych dla tej usługi;
+// samo istnienie inspektora w bazie nie wystarcza
 $inspektor = null;
 foreach ($inspektorzy as $i) {
     if ((int) $i['id'] === $inspektorId) {
@@ -86,9 +104,13 @@ if ($inspektorId !== null && $inspektor === null) {
 }
 
 // --- krok 3 i 4: data i godzina ---
+// is_string, bo ?data[]=x daje w PHP tablicę i przekazanie jej do funkcji z typem string
+// skończyłoby się błędem TypeError zamiast spokojnego zignorowania parametru
 $data = is_string($_GET['data'] ?? $_POST['data'] ?? null) ? ($_GET['data'] ?? $_POST['data']) : null;
 $godzina = is_string($_GET['godzina'] ?? $_POST['godzina'] ?? null) ? ($_GET['godzina'] ?? $_POST['godzina']) : null;
 
+// wolne godziny liczone na serwerze; służą do wyświetlenia przycisków i do sprawdzenia
+// godziny z adresu, a JSON poniżej zwraca dokładnie tę samą listę
 $wolne = [];
 if ($inspektor !== null && $data !== null) {
     if (!poprawnaDataRezerwacji($data)) {
@@ -98,19 +120,25 @@ if ($inspektor !== null && $data !== null) {
     }
 }
 
-// AJAX: lista wolnych godzin dla wybranego dnia (używa jej assets/js/app.js)
+// AJAX: lista wolnych godzin dla wybranego dnia (używa jej assets/js/app.js).
+// endpoint jest w tym samym pliku, więc przechodzi przez całą walidację wyżej (logowanie, usługa,
+// inspektor, data) - przy złych danych zwraca po prostu pustą listę. exit, żeby nie doklejać HTML
 if (isset($_GET['json'])) {
     header('Content-Type: application/json; charset=utf-8');
     echo json_encode(['data' => $data, 'godziny' => $wolne]);
     exit;
 }
 
+// godzina musi być dokładnie jedną z wyliczonych wolnych (porównanie ścisłe); inaczej ktoś
+// mógłby wpisać w adres zajętą albo spoza siatki, np. 10:07
 if ($godzina !== null && !in_array($godzina, $wolne, true)) {
     komunikat('blad', 'Ten termin jest już niedostępny. Wybierz inną godzinę.');
     przekieruj('rezerwacja.php?' . http_build_query(['usluga' => $uslugaId, 'inspektor' => $inspektorId, 'data' => $data] + $GLOBALS['parametryPrzelozenia']));
 }
 
 // --- krok 5: potwierdzenie i zapis ---
+// zapis tylko przez POST z tokenem CSRF - obca strona nie zarezerwuje wizyty w imieniu
+// zalogowanego użytkownika, a samo wejście w link (GET) niczego nie zapisuje
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!csrfPoprawny()) {
         bladStrony(403, 'Sesja formularza wygasła. Odśwież stronę i spróbuj ponownie.');
@@ -119,7 +147,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         bladStrony(400, 'Niepełne dane rezerwacji.');
     }
 
+    // mb_substr liczy znaki, a nie bajty - zwykły substr mógłby przeciąć polską literę w połowie
     $komentarz = mb_substr(pole('komentarz'), 0, 1000);
+    // ostateczne sprawdzenie terminu jest w zarezerwuj(), w transakcji z blokadą;
+    // wynik [id, błąd] rozpakowujemy od razu do dwóch zmiennych
     [$noweId, $blad] = zarezerwuj($klientId, $uslugaId, $inspektorId, $data, $godzina, $komentarz, $przelozId);
 
     if ($blad !== null) {
@@ -132,15 +163,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     komunikat('sukces', ($przekladana !== null ? 'Przełożono wizytę na ' : 'Zarezerwowano wizytę na ') . date('d.m.Y', strtotime($data)) . ' o ' . $godzina
         . '. Status: oczekująca na potwierdzenie inspektora.');
+    // przekierowanie po POST (wzorzec Post/Redirect/Get) - odświeżenie strony nie wyśle formularza drugi raz
     przekieruj('konto/rezerwacje.php');
 }
 
+// adres kolejnego kroku. + na tablicach to suma kluczy: parametry kroku zostają, a dochodzi
+// przeloz=ID, jeśli jesteśmy w trybie przełożenia. http_build_query koduje wartości do adresu
 function adresKroku(array $parametry): string
 {
     return url('rezerwacja.php?' . http_build_query($parametry + $GLOBALS['parametryPrzelozenia']));
 }
 
 $dniTygodnia = ['', 'pon', 'wt', 'śr', 'czw', 'pt', 'sob', 'nd'];
+// numer kroku do paska postępu: im więcej parametrów przeszło walidację, tym dalej jesteśmy
 $krok = $godzina !== null ? 4 : ($data !== null ? 3 : ($inspektor !== null ? 2 : 1));
 
 $tytul = $przekladana !== null ? 'Przełożenie wizyty' : 'Rezerwacja';
@@ -198,13 +233,16 @@ require __DIR__ . '/../includes/header.php';
         <h2 id="krok-tytul" class="text-lg font-bold text-gray-900 mb-4">Wybierz dzień i godzinę</h2>
 
         <?php
-        // kalendarz miesięczny: miesiąc z parametru, z wybranej daty albo bieżący
+        // kalendarz miesięczny: miesiąc z parametru, z wybranej daty albo bieżący.
+        // max/min na napisach 'Y-m' przycina miesiąc do zakresu rezerwacji (format z zerami
+        // porównuje się alfabetycznie tak samo jak chronologicznie)
         $pierwszyMiesiac = date('Y-m');
         $ostatniMiesiac = date('Y-m', strtotime('+' . REZERWACJA_DNI_DO_PRZODU . ' days'));
         $miesiac = is_string($_GET['miesiac'] ?? null) && preg_match('/^\d{4}-\d{2}$/', $_GET['miesiac']) ? $_GET['miesiac'] : substr($data ?? date('Y-m-d'), 0, 7);
         $miesiac = max($pierwszyMiesiac, min($ostatniMiesiac, $miesiac));
         $poczatekMiesiaca = $miesiac . '-01';
         $dniWMiesiacu = (int) date('t', strtotime($poczatekMiesiaca));
+        // ile pustych pól przed 1. dniem: tydzień zaczyna się od poniedziałku (N = 1)
         $przesuniecie = (int) date('N', strtotime($poczatekMiesiaca)) - 1;
         $poprzedni = date('Y-m', strtotime($poczatekMiesiaca . ' -1 month'));
         $nastepny = date('Y-m', strtotime($poczatekMiesiaca . ' +1 month'));
@@ -233,7 +271,8 @@ require __DIR__ . '/../includes/header.php';
                 <?php for ($nr = 1; $nr <= $dniWMiesiacu; $nr++): ?>
                     <?php
                     $dzien = sprintf('%s-%02d', $miesiac, $nr);
-                    // wolneGodziny zwraca pustą listę dla przeszłości i dni poza zakresem rezerwacji
+                    // wolneGodziny zwraca pustą listę dla przeszłości i dni poza zakresem rezerwacji,
+                    // więc takie dni same wychodzą nieklikalne; liczba wolnych terminów idzie pod datę
                     $ile = count(wolneGodziny($inspektorId, $dzien, (int) $usluga['duration_minutes'], $klientId, $przelozId));
                     $aktywny = $dzien === $data;
                     ?>

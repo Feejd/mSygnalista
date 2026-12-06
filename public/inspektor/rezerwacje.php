@@ -6,13 +6,17 @@ header('Cache-Control: no-store');
 
 wymagajRoli(ROLA_INSPEKTOR);
 
+// id inspektora bierzemy z profilu zalogowanego konta, nigdy z adresu - inspektor widzi
+// tylko swoje wizyty. konto z rolą inspektora, ale bez profilu dostaje 403
 $profil = profilInspektora((int) aktualnyUzytkownik()['id']);
 if ($profil === null) {
     bladStrony(403, 'To konto nie ma profilu inspektora.');
 }
 $inspektorId = (int) $profil['id'];
 
-// Wizyta tylko tego inspektora - cudze id daje 404, tak samo jak nieistniejące.
+// wizyta tylko tego inspektora - cudze id daje 404, tak samo jak nieistniejące.
+// warunek r.inspector_id jest w WHERE, więc nie da się podejrzeć danych klienta
+// cudzej wizyty, zmieniając ?id= w adresie (IDOR). zwraca wiersz z usługą i klientem albo null
 function wizytaInspektora(int $id, int $inspektorId): ?array
 {
     $zapytanie = db()->prepare(
@@ -38,13 +42,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         bladStrony(404, 'Nie znaleziono wizyty.');
     }
 
+    // status z klikniętego przycisku (name="status" value="..."); pusta notatka -> domyślny powód,
+    // który trafi do historii statusów
     $nowy = pole('status');
     $powod = mb_substr(pole('powod'), 0, 255) ?: 'Zmiana statusu przez inspektora';
 
+    // najpierw szybkie sprawdzenie tą samą funkcją, która wybiera przyciski - wartość z formularza
+    // mogła zostać podmieniona. właściwa kontrola i tak jest jeszcze raz w zmienStatusRezerwacji()
     if (!in_array($nowy, dozwoloneStatusy($wizyta), true)) {
         komunikat('blad', 'Tej zmiany statusu nie można teraz wykonać.');
     } else {
         $blad = zmienStatusRezerwacji($id, $nowy, $powod);
+        // klient dostaje maila przy potwierdzeniu i odwołaniu; o realizacji nie powiadamiamy
         if ($blad === null && in_array($nowy, ['confirmed', 'cancelled'], true)) {
             powiadomOZamowieniu($id, $nowy);
         }
@@ -61,6 +70,8 @@ if (isset($_GET['id'])) {
         bladStrony(404, 'Nie znaleziono wizyty.');
     }
 
+    // historię statusów dopisują wyzwalacze w bazie przy każdym INSERT/UPDATE statusu;
+    // h.id w sortowaniu rozstrzyga kolejność wpisów z tą samą sekundą
     $historia = db()->prepare(
         'SELECT h.old_status_code, h.new_status_code, h.reason, h.changed_at
          FROM reservation_status_history h WHERE h.reservation_id = :id ORDER BY h.changed_at, h.id'
@@ -135,21 +146,25 @@ if (isset($_GET['id'])) {
         </ol>
     </section>
     <?php
+    // exit, żeby pod szczegółami nie wypisała się jeszcze lista wizyt
     require __DIR__ . '/../../includes/footer.php';
     exit;
 }
 
 // --- lista: dziś / przyszłe / historia ---
 $widoki = ['dzis' => 'Dzisiaj', 'przyszle' => 'Nadchodzące', 'historia' => 'Historia'];
+// widok z adresu tylko z białej listy kluczy $widoki, w innym wypadku domyślnie 'dzis'
 $widok = is_string($_GET['widok'] ?? null) && isset($widoki[$_GET['widok']]) ? $_GET['widok'] : 'dzis';
 
+// stronicowanie tylko w historii, bo tylko ona rośnie bez końca; max_range ogranicza absurdalny OFFSET
 const HISTORIA_NA_STRONE = 20;
 $strona = filter_var($_GET['strona'] ?? 1, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 1000]]) ?: 1;
 $wizyty = $widok === 'historia'
     ? wizytyInspektora($inspektorId, 'historia', HISTORIA_NA_STRONE + 1, ($strona - 1) * HISTORIA_NA_STRONE)
     : wizytyInspektora($inspektorId, $widok);
 
-// pobieramy o jedną więcej, żeby wiedzieć, czy jest następna strona
+// pobieramy o jedną więcej, żeby wiedzieć, czy jest następna strona - bez osobnego COUNT(*).
+// nadmiarowy wiersz potem odcinamy; array_slice z długością null zostawia całą listę
 $jestNastepna = $widok === 'historia' && count($wizyty) > HISTORIA_NA_STRONE;
 $wizyty = array_slice($wizyty, 0, $widok === 'historia' ? HISTORIA_NA_STRONE : null);
 

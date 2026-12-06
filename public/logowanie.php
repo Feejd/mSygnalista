@@ -2,12 +2,13 @@
 require_once __DIR__ . '/../includes/init.php';
 header('Cache-Control: no-store');
 
-// Obywatel, który kliknął "Umów wizytę" przed zalogowaniem, wraca do wybranej usługi.
+// obywatel, który kliknął "Umów wizytę" przed zalogowaniem, wraca do wybranej usługi.
 function celPoLogowaniu(): string
 {
     $id = $_SESSION['wybrana_usluga'] ?? null;
     unset($_SESSION['wybrana_usluga']);
 
+    // wartość z sesji też sprawdzamy - usługa mogła zostać w międzyczasie wycofana
     if (maRole(ROLA_OBYWATEL) && is_int($id) && czyAktywnaUsluga($id)) {
         return 'uslugi.php?umow=' . $id;
     }
@@ -22,9 +23,12 @@ $blad = '';
 $email = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    // e-mail małymi literami, tak jak zapisuje go trigger w bazie. hasła nie przycinamy ani nie zmieniamy
     $email = mb_strtolower(pole('email'));
     $haslo = is_string($_POST['haslo'] ?? null) ? $_POST['haslo'] : '';
 
+    // kolejno: token CSRF, poprawny format danych, a absurdalnie długie hasło (ponad 4096 bajtów)
+    // odrzucamy bez liczenia hasha - nikt prawdziwy takiego nie ma, a komunikat jest ten sam co przy złym haśle
     if (!csrfPoprawny()) {
         http_response_code(403);
         $blad = 'Sesja formularza wygasła. Odśwież stronę i spróbuj ponownie.';
@@ -33,7 +37,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif (strlen($haslo) > 4096) {
         $blad = 'Nieprawidłowy e-mail lub hasło.';
     } else {
+        // PDOException łapiemy tutaj, żeby przy awarii bazy pokazać zwykły komunikat w formularzu (503)
         try {
+            // blokada zgadywania haseł: 5 złych prób na e-mail albo 20 z jednego IP w 15 minut (login_attempts).
+            // sprawdzana przed weryfikacją hasła, więc w czasie blokady nawet dobre hasło nie wpuści
             if (zaDuzoProbLogowania($email)) {
                 http_response_code(429);
                 $blad = 'Zbyt wiele nieudanych prób logowania. Spróbuj ponownie za ' . LOGOWANIE_BLOKADA_MIN . ' minut.';
@@ -44,8 +51,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $zapytanie->execute(['email' => $email]);
                 $uzytkownik = $zapytanie->fetch();
 
-                // Ten sam komunikat dla błędnego hasła, braku konta i konta nieaktywnego.
-                // Sztuczny hash sprawia, że odpowiedź trwa tyle samo, gdy konta nie ma.
+                // ten sam komunikat dla błędnego hasła, braku konta i konta nieaktywnego -
+                // nie da się tędy sprawdzić, czy dany e-mail ma konto.
+                // sztuczny hash sprawia, że odpowiedź trwa tyle samo, gdy konta nie ma: to prawdziwy hash
+                // bcrypt (koszt 10, jak konta testowe), więc password_verify liczy się zawsze. bez tego brak konta
+                // dawałby wyraźnie szybszą odpowiedź i zdradzał się w pomiarze czasu (atak czasowy)
                 $hash = $uzytkownik['password_hash'] ?? '$2y$10$U.vI48CxvqTFjsEny.GCTOUqIPkGk5dx0Dtz0XaB0D/wGm6CC2HTO';
                 $poprawneHaslo = password_verify($haslo, $hash);
 
@@ -55,12 +65,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 } else {
                     zapiszProbeLogowania($email, true);
 
-                    // przy okazji logowania podbijamy koszt hasha, jeśli PHP ma nowsze ustawienia
+                    // przy okazji logowania podbijamy koszt hasha, jeśli PHP ma nowsze ustawienia.
+                    // to jedyny moment, kiedy znamy hasło w jawnej postaci, więc tylko teraz da się policzyć nowy hash
                     if (password_needs_rehash($hash, PASSWORD_DEFAULT)) {
                         db()->prepare('UPDATE users SET password_hash = :hash WHERE id = :id')
                             ->execute(['hash' => password_hash($haslo, PASSWORD_DEFAULT), 'id' => $uzytkownik['id']]);
                     }
 
+                    // zalogujUzytkownika czyści sesję i zmienia jej identyfikator (ochrona przed przejęciem sesji
+                    // podrzuconej przed logowaniem), więc wybraną usługę przenosimy ręcznie
                     $wybranaUsluga = $_SESSION['wybrana_usluga'] ?? null;
                     zalogujUzytkownika((int) $uzytkownik['id']);
                     $_SESSION['wybrana_usluga'] = $wybranaUsluga;

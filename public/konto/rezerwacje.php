@@ -3,10 +3,12 @@ require_once __DIR__ . '/../../includes/init.php';
 require_once __DIR__ . '/../../includes/poczta.php';
 header('Cache-Control: no-store');
 
+// lista wizyt klienta i anulowanie; strona tylko dla zalogowanego obywatela
 wymagajRoli(ROLA_OBYWATEL);
 
 $klientId = (int) aktualnyUzytkownik()['id'];
 
+// anulowanie wizyty - POST z tokenem CSRF, żeby nie dało się tego wywołać linkiem z obcej strony
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!csrfPoprawny()) {
         bladStrony(403, 'Sesja formularza wygasła. Odśwież stronę i spróbuj ponownie.');
@@ -14,7 +16,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     $id = filter_var($_POST['id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: 0;
 
-    // właściciel sprawdzany w zapytaniu - podmiana id na cudzą wizytę daje "nie znaleziono"
+    // właściciel sprawdzany w zapytaniu (client_id w WHERE) - podmiana id w formularzu na cudzą
+    // wizytę daje "nie znaleziono", tak samo jak nieistniejące id. bez tego każdy mógłby anulować
+    // dowolną wizytę, zgadując numery (podatność IDOR)
     $zapytanie = db()->prepare(
         "SELECT id, starts_at, status_code FROM reservations WHERE id = :id AND client_id = :klient"
     );
@@ -25,19 +29,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         bladStrony(404, 'Nie znaleziono rezerwacji.');
     }
 
+    // rozpoczętej wizyty klient już nie odwoła; to, czy z obecnego statusu wolno przejść
+    // na anulowaną, sprawdza zmienStatusRezerwacji() (w transakcji z FOR UPDATE)
     if (strtotime($wizyta['starts_at']) <= time()) {
         komunikat('blad', 'Można anulować tylko wizytę, która jeszcze się nie odbyła.');
     } else {
         $blad = zmienStatusRezerwacji($id, 'cancelled', 'Anulowanie przez klienta');
+        // mail tylko wtedy, gdy zmiana statusu się udała
         if ($blad === null) {
             powiadomOZamowieniu($id, 'cancelled');
         }
         komunikat($blad === null ? 'sukces' : 'blad', $blad ?? 'Wizyta została anulowana.');
     }
+    // Post/Redirect/Get - odświeżenie strony nie wyśle anulowania ponownie
     przekieruj('konto/rezerwacje.php');
 }
 
-// historia zamówień z widoku v_zamowienia
+// historia zamówień z widoku v_zamowienia (widok łączy wizytę z usługą i inspektorem).
+// cena to price_at_booking, czyli kwota z chwili rezerwacji, a nie aktualna z cennika
 $wizyty = db()->prepare(
     'SELECT id, starts_at, ends_at, status_code, price_at_booking, comment, usluga,
             inspektor_imie AS first_name, inspektor_nazwisko AS last_name, institution
@@ -52,6 +61,8 @@ $wartosc = db()->prepare('SELECT fn_wartosc_zamowien(:klient)');
 $wartosc->execute(['klient' => $klientId]);
 $wartoscZamowien = (string) $wartosc->fetchColumn();
 
+// podział na dwie listy w PHP: nadchodzące to aktywne (oczekujące/potwierdzone), które jeszcze
+// się nie skończyły; reszta (minione, zrealizowane, anulowane) idzie do historii
 $przyszle = [];
 $zakonczone = [];
 foreach ($wizyty->fetchAll() as $w) {
@@ -62,8 +73,13 @@ foreach ($wizyty->fetchAll() as $w) {
         $zakonczone[] = $w;
     }
 }
+// zapytanie sortuje rosnąco, a historię chcemy od najnowszej
 $zakonczone = array_reverse($zakonczone);
 
+// wypisuje jedną kartę wizyty - funkcja wychodzi z trybu PHP, więc HTML w środku trafia
+// od razu na wyjście, a nie jest zwracany jako napis.
+// przyciski Przełóż/Anuluj tylko dla nadchodzących i tylko przed rozpoczęciem; formularz
+// anulowania ma data-potwierdz, więc app.js zapyta o potwierdzenie przed wysłaniem
 function kartaWizyty(array $w, bool $moznaAnulowac): void
 {
     ?>

@@ -7,17 +7,21 @@ wymagajUprawnienia('schedule.manage');
 const DNI_TYGODNIA = [1 => 'Poniedziałek', 2 => 'Wtorek', 3 => 'Środa', 4 => 'Czwartek', 5 => 'Piątek', 6 => 'Sobota', 7 => 'Niedziela'];
 const TYPY_NIEOBECNOSCI = ['vacation' => 'Urlop', 'sick_leave' => 'Zwolnienie lekarskie', 'training' => 'Szkolenie', 'other' => 'Inne'];
 
+// godzina HH:MM z zerem wiodącym (00-23, 00-59). przy stałym formacie porównanie napisów,
+// np. $od >= $do, daje ten sam wynik co porównanie godzin
 function poprawnaGodzina(string $g): bool
 {
     return (bool) preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $g);
 }
 
+// prawdziwa data RRRR-MM-DD - porównanie z powrotem z wejściem odrzuca np. 2026-02-31
 function poprawnaDataGrafiku(string $d): bool
 {
     $data = DateTime::createFromFormat('!Y-m-d', $d);
     return $data !== false && $data->format('Y-m-d') === $d;
 }
 
+// wartość z pola datetime-local (np. 2026-10-05T08:00) w formacie DATETIME dla MySQL albo null
 function poprawnaDataGodzina(string $d): ?string
 {
     $data = DateTime::createFromFormat('!Y-m-d\TH:i', $d);
@@ -34,6 +38,8 @@ if (!$inspektorzy) {
     bladStrony(404, 'Najpierw dodaj inspektora.');
 }
 
+// inspektor z adresu musi być na liście z bazy, domyślnie pierwszy. wszystkie akcje niżej dotyczą
+// tylko tego inspektora - id z formularza zawsze sprawdzamy razem z inspector_id
 $idInspektorow = array_map('intval', array_column($inspektorzy, 'id'));
 $inspektorId = filter_var($_GET['inspektor'] ?? null, FILTER_VALIDATE_INT) ?: $idInspektorow[0];
 
@@ -63,7 +69,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif (!poprawnaDataGrafiku($waznyOd) || !poprawnaDataGrafiku($waznyDo) || $waznyOd > $waznyDo) {
             komunikat('blad', 'Podaj poprawny okres obowiązywania grafiku.');
         } else {
-            // dwa przedziały nachodzą na siebie, gdy każdy zaczyna się przed końcem drugiego
+            // dwa przedziały nachodzą na siebie, gdy każdy zaczyna się przed końcem drugiego.
+            // sprawdzamy naraz okres obowiązywania (daty) i godziny - kolizja jest tylko wtedy, gdy nakładają się oba.
+            // UNIQUE w tabeli łapie wyłącznie identyczny początek, nakładania się nie wyrazi
             $kolizja = db()->prepare(
                 'SELECT COUNT(*) FROM work_schedules
                  WHERE inspector_id = :inspektor AND weekday = :dzien
@@ -91,6 +99,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
     } elseif ($akcja === 'usun_grafik') {
+        // najpierw przerwy, potem grafik - klucz obcy schedule_breaks nie ma ON DELETE CASCADE, więc grafiku
+        // z przerwami nie dałoby się usunąć. transakcja: znikają oba albo nic. warunek inspector_id sprawia,
+        // że id grafiku innego inspektora niczego nie usunie
         $pdo = db();
         $pdo->beginTransaction();
         $pdo->prepare(
@@ -109,6 +120,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $od = pole('od');
         $do = pole('do');
 
+        // grafik musi należeć do wybranego inspektora - przy okazji bierzemy jego godziny do kontroli przerwy
         $grafik = db()->prepare(
             'SELECT TIME_FORMAT(start_time, \'%H:%i\') AS poczatek, TIME_FORMAT(end_time, \'%H:%i\') AS koniec
              FROM work_schedules WHERE id = :id AND inspector_id = :inspektor'
@@ -140,7 +152,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
     } elseif ($akcja === 'usun_przerwe') {
-        // przez JOIN - przerwa musi należeć do grafiku tego inspektora
+        // przez JOIN - przerwa musi należeć do grafiku tego inspektora.
+        // DELETE b ... JOIN usuwa tylko z tabeli b, work_schedules służy za warunek.
+        // sam warunek b.id pozwoliłby usunąć przerwę z grafiku innego inspektora
         $usun = db()->prepare(
             'DELETE b FROM schedule_breaks b JOIN work_schedules w ON w.id = b.schedule_id
              WHERE b.id = :id AND w.inspector_id = :inspektor'
@@ -172,6 +186,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             zapiszAudyt('absence.create', 'inspector_absences', (int) db()->lastInsertId(),
                 TYPY_NIEOBECNOSCI[$typ] . ' inspektora #' . $inspektorId . ': ' . $od . ' - ' . $do);
 
+            // nieobecność nie anuluje wizyt sama - tylko ostrzegamy, ile aktywnych rezerwacji wpada w ten czas
+            // (ta sama reguła nakładania przedziałów co w fn_termin_zajety)
             $kolizje = db()->prepare(
                 "SELECT COUNT(*) FROM reservations
                  WHERE inspector_id = :inspektor AND status_code IN ('pending', 'confirmed')
@@ -186,6 +202,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
     } elseif ($akcja === 'usun_nieobecnosc') {
+        // AND inspector_id - id nieobecności innego inspektora niczego nie usunie
         $usun = db()->prepare('DELETE FROM inspector_absences WHERE id = :id AND inspector_id = :inspektor');
         $usun->execute(['id' => $id, 'inspektor' => $inspektorId]);
 
@@ -197,6 +214,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         bladStrony(400, 'Nieznana operacja.');
     }
 
+    // po każdej akcji przekierowanie (POST/redirect/GET), komunikaty czekają w sesji
     przekieruj($adres);
 }
 
@@ -215,11 +233,13 @@ $przerwy = db()->prepare(
      WHERE w.inspector_id = :id ORDER BY b.start_time'
 );
 $przerwy->execute(['id' => $inspektorId]);
+// przerwy grupujemy po schedule_id, żeby w widoku wypisać je pod właściwym wierszem grafiku
 $przerwyGrafiku = [];
 foreach ($przerwy->fetchAll() as $p) {
     $przerwyGrafiku[$p['schedule_id']][] = $p;
 }
 
+// nieobecności bieżące, przyszłe i zakończone w ostatnich 30 dniach
 $nieobecnosci = db()->prepare(
     'SELECT id, starts_at, ends_at, absence_type, note FROM inspector_absences
      WHERE inspector_id = :id AND ends_at >= NOW() - INTERVAL 30 DAY

@@ -7,6 +7,7 @@ if (zalogowany()) {
     przekieruj(panelUzytkownika());
 }
 
+// limit 5 próśb na godzinę z jednej sieci - żeby nie dało się zasypać czyjejś skrzynki mailami
 const RESETOW_NA_GODZINE = 5;
 
 $email = '';
@@ -25,15 +26,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } else {
         zapiszLimit('reset_hasla');
 
+        // tylko aktywne konta - zablokowany użytkownik nie odzyska dostępu przez reset hasła
         $zapytanie = db()->prepare('SELECT id, first_name FROM users WHERE email = :email AND is_active = 1');
         $zapytanie->execute(['email' => $email]);
         $uzytkownik = $zapytanie->fetch();
 
+        // utworzToken unieważnia poprzednie linki resetu tego konta, działa tylko najnowszy
         if ($uzytkownik) {
             mailResetHasla($email, $uzytkownik['first_name'], utworzToken((int) $uzytkownik['id'], 'reset_password'));
         }
 
-        // ten sam komunikat niezależnie od tego, czy konto istnieje
+        // ten sam komunikat niezależnie od tego, czy konto istnieje - formularz nie może służyć
+        // do sprawdzania, czy dany adres ma u nas konto (enumeracja kont)
         komunikat('sukces', 'Jeśli konto z tym adresem istnieje, wysłaliśmy na nie link do ustawienia nowego hasła. Sprawdź też folder spam.');
         przekieruj('logowanie.php');
     }

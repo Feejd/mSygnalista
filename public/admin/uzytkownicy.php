@@ -7,9 +7,11 @@ wymagajUprawnienia('users.manage');
 const UZYTKOWNIKOW_NA_STRONE = 20;
 const NAZWY_ROL = [ROLA_OBYWATEL => 'Obywatel', ROLA_INSPEKTOR => 'Inspektor', ROLA_PRACOWNIK => 'Pracownik obsługi', ROLA_ADMIN => 'Administrator'];
 
+// id zalogowanego admina - do sprawdzeń, czego nie wolno robić z własnym kontem
 $ja = (int) aktualnyUzytkownik()['id'];
 
-// edycja danych klienta: uzytkownicy.php?edytuj=ID (formularz nad listą)
+// edycja danych klienta: uzytkownicy.php?edytuj=ID (formularz nad listą).
+// id przychodzi z GET (wejście z listy) albo z POST (zapis formularza)
 $edytowany = null;
 $daneEdycji = [];
 $bledyEdycji = [];
@@ -23,6 +25,7 @@ if ($idEdycji !== null) {
     if ($edytowany === null) {
         bladStrony(404, 'Nie znaleziono użytkownika.');
     }
+    // swoje dane admin zmienia w profilu, jak każdy użytkownik
     if ((int) $edytowany['id'] === $ja) {
         przekieruj('konto/profil.php');
     }
@@ -39,11 +42,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && pole('akcja') === 'zapisz' && $edyt
     [$daneEdycji, $bledyEdycji] = walidujDaneOsobowe([
         'imie' => pole('imie'), 'nazwisko' => pole('nazwisko'), 'email' => pole('email'), 'telefon' => pole('telefon'),
     ]);
+    // emailZajety z pominięciem edytowanego konta - pozostawienie tego samego adresu to nie konflikt
     if (!isset($bledyEdycji['email']) && emailZajety($daneEdycji['email'], (int) $edytowany['id'])) {
         $bledyEdycji['email'] = 'Ten adres e-mail jest już używany przez inne konto.';
     }
 
     if (!$bledyEdycji) {
+        // klucze $daneEdycji (imie, nazwisko, email, telefon) to dokładnie nazwy parametrów zapytania.
+        // zmieniony e-mail trigger w bazie normalizuje i zeruje email_verified_at - nowy adres trzeba potwierdzić
         db()->prepare('UPDATE users SET first_name = :imie, last_name = :nazwisko, email = :email, phone = :telefon WHERE id = :id')
             ->execute($daneEdycji + ['id' => $edytowany['id']]);
         zapiszAudyt('user.update', 'users', (int) $edytowany['id'],
@@ -59,6 +65,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && pole('akcja') === 'zapisz' && $edyt
 
     $akcja = pole('akcja');
     $id = filter_var($_POST['id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: 0;
+    // powrot to sama część ?zapytanie adresu listy (filtry, strona). musi zaczynać się od ?, więc po doklejeniu
+    // do admin/uzytkownicy.php nie da się z niego zrobić przekierowania na obcą stronę (open redirect)
     $powrot = is_string($_POST['powrot'] ?? null) && str_starts_with($_POST['powrot'], '?') ? $_POST['powrot'] : '';
 
     $zapytanie = db()->prepare('SELECT id, first_name, last_name, is_active FROM users WHERE id = :id');
@@ -71,10 +79,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && pole('akcja') === 'zapisz' && $edyt
 
     $nazwa = $kto['first_name'] . ' ' . $kto['last_name'];
 
-    // własnego konta nie można zablokować ani odebrać sobie admina - inaczej można zostać bez administratora
+    // własnego konta nie można zablokować ani odebrać sobie admina - inaczej można zostać bez administratora.
+    // sprawdzane na serwerze - to, że przy własnym koncie nie ma przycisków, niczego nie gwarantuje
     if ($id === $ja) {
         komunikat('blad', 'Nie możesz zmieniać blokady ani ról własnego konta.');
     } elseif ($akcja === 'blokada') {
+        // 1 - is_active przełącza 0 i 1 w samym UPDATE. zablokowany użytkownik wypada z sesji przy następnym
+        // żądaniu, bo aktualnyUzytkownik() czyta is_active z bazy za każdym razem
         db()->prepare('UPDATE users SET is_active = 1 - is_active WHERE id = :id')->execute(['id' => $id]);
         $zablokowany = (int) $kto['is_active'] === 1;
         zapiszAudyt($zablokowany ? 'user.block' : 'user.unblock', 'users', $id,
@@ -83,7 +94,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && pole('akcja') === 'zapisz' && $edyt
             ? 'Zablokowano konto ' . $nazwa . '. Użytkownik zostanie wylogowany przy następnym kliknięciu.'
             : 'Odblokowano konto ' . $nazwa . '.');
     } elseif ($akcja === 'rola' && in_array(pole('rola'), [ROLA_ADMIN, ROLA_PRACOWNIK], true)) {
-        // nadawanie / odbieranie ról zaplecza; uprawnienia każdej roli są w tabeli role_permissions
+        // nadawanie / odbieranie ról zaplecza; uprawnienia każdej roli są w tabeli role_permissions.
+        // z formularza przyjmujemy tylko admin i staff (biała lista w in_array wyżej), więc nie da się tędy
+        // np. zrobić kogoś inspektorem bez profilu. co rola może, wynika z role_permissions, a strony
+        // sprawdzają uprawnienia, nie nazwy ról. sam formularz wymaga users.manage (wymagajUprawnienia na górze)
         $rola = pole('rola');
         $maRole = db()->prepare(
             'SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = :id AND r.code = :rola'
@@ -91,6 +105,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && pole('akcja') === 'zapisz' && $edyt
         $maRole->execute(['id' => $id, 'rola' => $rola]);
 
         if ($maRole->fetchColumn()) {
+            // DELETE z JOIN: usuwamy tylko wiersz z user_roles (alias ur), roles służy do znalezienia roli po kodzie
             db()->prepare(
                 'DELETE ur FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = :id AND r.code = :rola'
             )->execute(['id' => $id, 'rola' => $rola]);
@@ -116,12 +131,16 @@ $tylkoZablokowani = ($_GET['zablokowani'] ?? '') === '1';
 $warunki = [];
 $parametry = [];
 
+// filtry jak w rezerwacjach: stałe fragmenty SQL, wartości wyłącznie jako parametry. s1, s2 i s3 to ten sam
+// wzorzec trzy razy, bo nazwanego parametru nie można użyć w zapytaniu więcej niż raz
 if ($szukaj !== '') {
     $wzor = '%' . addcslashes($szukaj, '%_\\') . '%';
     $warunki[] = '(CONCAT(u.first_name, \' \', u.last_name) LIKE :s1 OR u.email LIKE :s2 OR u.phone LIKE :s3)';
     $parametry += ['s1' => $wzor, 's2' => $wzor, 's3' => $wzor];
 }
 if ($rola !== '') {
+    // EXISTS zamiast JOIN, żeby filtr po roli nie obcinał listy ról w GROUP_CONCAT do tej jednej.
+    // aliasy ur2 i r2, bo ur i r są zajęte w głównym zapytaniu
     $warunki[] = 'EXISTS (SELECT 1 FROM user_roles ur2 JOIN roles r2 ON r2.id = ur2.role_id WHERE ur2.user_id = u.id AND r2.code = :rola)';
     $parametry['rola'] = $rola;
 }
@@ -138,6 +157,10 @@ $stron = max(1, (int) ceil($wszystkich / UZYTKOWNIKOW_NA_STRONE));
 $strona = filter_var($_GET['strona'] ?? 1, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: 1;
 $strona = min($strona, $stron);
 
+// LEFT JOIN, żeby pokazać też konto bez żadnej roli. GROUP BY u.id zwija wiersze ról do jednego wiersza
+// na użytkownika, a GROUP_CONCAT skleja kody ról po przecinku. pozostałe kolumny z u zależą od u.id
+// (klucz główny), więc MySQL pozwala je wybrać mimo ONLY_FULL_GROUP_BY. fn_wartosc_zamowien to
+// funkcja składowana - suma zamówień klienta bez anulowanych
 $lista = db()->prepare(
     "SELECT u.id, u.first_name, u.last_name, u.email, u.phone, u.is_active, u.created_at,
             GROUP_CONCAT(r.code ORDER BY r.id) AS role,
@@ -154,6 +177,7 @@ $lista = db()->prepare(
 $lista->execute($parametry);
 $uzytkownicy = $lista->fetchAll();
 
+// adres bieżącej strony listy z filtrami - formularze akcji odsyłają go w polu powrot
 $filtry = array_filter(['szukaj' => $szukaj, 'rola' => $rola, 'zablokowani' => $tylkoZablokowani ? '1' : '']);
 $zapytanieStrony = fn (int $s): string => '?' . http_build_query($filtry + ($s > 1 ? ['strona' => $s] : []));
 $powrot = $zapytanieStrony($strona);
@@ -233,6 +257,7 @@ require __DIR__ . '/../../includes/header.php';
             <tbody class="divide-y divide-gray-100">
             <?php foreach ($uzytkownicy as $u): ?>
                 <?php
+                // GROUP_CONCAT daje kody ról jako jeden tekst z przecinkami albo NULL, gdy konto nie ma ról
                 $role = $u['role'] ? explode(',', $u['role']) : [];
                 $nazwyRol = implode(', ', array_map(fn ($r) => NAZWY_ROL[$r] ?? $r, $role));
                 $toJa = (int) $u['id'] === $ja;

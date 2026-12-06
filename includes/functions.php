@@ -1,23 +1,29 @@
 <?php
-// Bezpieczne wypisanie tekstu w HTML (ochrona przed XSS).
+// bezpieczne wypisanie tekstu w HTML (ochrona przed XSS) - każdy tekst od użytkownika lub z bazy idzie przez e().
+// ENT_QUOTES zamienia też ' i ", więc tekst nie wyrwie się z atrybutu typu value="...";
+// ENT_SUBSTITUTE zamienia błędne bajty UTF-8 na znak zastępczy, zamiast zwrócić pusty napis
 function e(?string $tekst): string
 {
     return htmlspecialchars($tekst ?? '', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
 
-// Adres względem katalogu public, działa też z podkatalogów (konto/, admin/).
+// adres względem katalogu public, działa też z podkatalogów (konto/, admin/) - BASE_URL liczy init.php
 function url(string $sciezka = ''): string
 {
     return BASE_URL . '/' . ltrim($sciezka, '/');
 }
 
+// przekierowanie i natychmiastowy koniec skryptu. typ never mówi, że funkcja nigdy nie wraca
+// (zawsze exit), więc kod po przekieruj() się nie wykona. kod 303 każe przeglądarce
+// pobrać nową stronę GET-em - odświeżenie po wysłaniu formularza nie wyśle go drugi raz
 function przekieruj(string $sciezka): never
 {
     header('Location: ' . url($sciezka), true, 303);
     exit;
 }
 
-// Wartość z formularza jako tekst; tablice i brak pola dają pusty napis.
+// wartość z formularza jako tekst; tablice i brak pola dają pusty napis.
+// ktoś może wysłać pole[]=x i wtedy w $_POST jest tablica - bez is_string trim() rzuciłby TypeError
 function pole(string $nazwa): string
 {
     $wartosc = $_POST[$nazwa] ?? '';
@@ -26,6 +32,9 @@ function pole(string $nazwa): string
 
 // --- CSRF ---
 
+// token CSRF zapisany w sesji, jeden na całą sesję; tworzony przy pierwszym użyciu.
+// random_bytes(32) daje 32 losowe bajty z bezpiecznego generatora, bin2hex robi z nich 64 znaki hex.
+// obca strona może kazać przeglądarce wysłać do nas formularz, ale nie zna tego tokenu
 function csrfToken(): string
 {
     if (empty($_SESSION['csrf_token'])) {
@@ -34,24 +43,29 @@ function csrfToken(): string
     return $_SESSION['csrf_token'];
 }
 
+// ukryte pole z tokenem do wstawienia w każdy formularz POST
 function csrfPole(): string
 {
     return '<input type="hidden" name="csrf_token" value="' . e(csrfToken()) . '">';
 }
 
+// czy token z formularza zgadza się z tym w sesji. is_string - na wypadek tablicy zamiast tekstu;
+// hash_equals porównuje w stałym czasie, więc po czasie odpowiedzi nie da się zgadywać tokenu znak po znaku
 function csrfPoprawny(): bool
 {
     $token = $_POST['csrf_token'] ?? '';
     return is_string($token) && hash_equals(csrfToken(), $token);
 }
 
-// --- Komunikaty po przekierowaniu ---
+// --- komunikaty po przekierowaniu ---
 
+// komunikat zapisany w sesji przeżyje przekierowanie i pokaże się na następnej stronie (tzw. flash)
 function komunikat(string $typ, string $tresc): void
 {
     $_SESSION['komunikaty'][] = ['typ' => $typ, 'tresc' => $tresc];
 }
 
+// zwraca komunikaty i od razu je usuwa, żeby po odświeżeniu nie pokazały się drugi raz
 function pobierzKomunikaty(): array
 {
     $lista = $_SESSION['komunikaty'] ?? [];
@@ -59,11 +73,13 @@ function pobierzKomunikaty(): array
     return $lista;
 }
 
-// Strona błędu bez szczegółów technicznych.
+// strona błędu bez szczegółów technicznych: ustawia kod HTTP (403, 404, 500...), rysuje stronę i kończy skrypt.
+// typ never - po bladStrony() nic się już nie wykona, więc można jej użyć jako "stop" w kontroli dostępu
 function bladStrony(int $kod, string $tresc): never
 {
     http_response_code($kod);
     $naglowekBledu = 'Błąd ' . $kod;
+    // $tytul odczytuje header.php (require widzi zmienne lokalne tej funkcji)
     $tytul = $naglowekBledu;
     require __DIR__ . '/header.php';
     ?>
@@ -82,8 +98,9 @@ function bladStrony(int $kod, string $tresc): never
     exit;
 }
 
-// Pole formularza z etykietą i komunikatem błędu pod spodem.
-// Dla type="password" dokłada przycisk pokaż/ukryj i nie wypisuje wartości.
+// pole formularza z etykietą i komunikatem błędu pod spodem; zwraca gotowy HTML.
+// dla type="password" dokłada przycisk pokaż/ukryj i nie wypisuje wartości (hasło nie wraca w kodzie strony).
+// wszystko poza $atrybuty idzie przez e(); $atrybuty to stały tekst z kodu strony (np. required), nie od użytkownika
 function poleFormularza(string $nazwa, string $etykieta, string $wartosc, array $bledy, string $typ = 'text', string $atrybuty = ''): string
 {
     $id = 'pole-' . $nazwa;
@@ -95,6 +112,7 @@ function poleFormularza(string $nazwa, string $etykieta, string $wartosc, array 
     if ($typ !== 'password') {
         $html .= ' value="' . e($wartosc) . '"';
     }
+    // aria-invalid i aria-describedby - czytnik ekranu powie, że pole ma błąd, i przeczyta jego treść
     if ($blad !== null) {
         $html .= ' aria-invalid="true" aria-describedby="' . e($id) . '-blad"';
     }
@@ -113,10 +131,11 @@ function poleFormularza(string $nazwa, string $etykieta, string $wartosc, array 
     return $html . '</div>';
 }
 
-// --- Oferta ---
+// --- oferta ---
 
-// Aktywne usługi z aktywnej kategorii (widok v_oferta), opcjonalnie tylko z jednej kategorii.
+// aktywne usługi z aktywnej kategorii (widok v_oferta), opcjonalnie tylko z jednej kategorii.
 // liczba_inspektorow = ilu aktywnych inspektorów wykonuje usługę.
+// WHERE dokładamy tylko wtedy, gdy podano kategorię; sama wartość i tak idzie jako parametr :kategoria
 function aktywneUslugi(?int $kategoriaId = null): array
 {
     $sql = 'SELECT * FROM v_oferta';
@@ -132,6 +151,8 @@ function aktywneUslugi(?int $kategoriaId = null): array
     return $zapytanie->fetchAll();
 }
 
+// czy usługę można zamówić: sama usługa i jej kategoria muszą być aktywne
+// (sprawdzamy po stronie serwera, bo id usługi przychodzi z formularza i może być dowolne)
 function czyAktywnaUsluga(int $id): bool
 {
     $zapytanie = db()->prepare(
@@ -142,14 +163,16 @@ function czyAktywnaUsluga(int $id): bool
     return $zapytanie->fetchColumn() !== false;
 }
 
+// cena z bazy (DECIMAL przychodzi z PDO jako tekst) w polskim formacie: "150,00 zł", a 0 jako "Bezpłatna"
 function cena(string $kwota): string
 {
     return (float) $kwota == 0.0 ? 'Bezpłatna' : number_format((float) $kwota, 2, ',', ' ') . ' zł';
 }
 
-// --- Panel administratora ---
+// --- panel administratora ---
 
-// Zakładki na górze każdej strony w admin/.
+// zakładki na górze każdej strony w admin/; pokazuje tylko te, do których użytkownik ma uprawnienie.
+// to tylko wygoda - każda strona w admin/ i tak sama sprawdza uprawnienie po stronie serwera
 function menuAdmina(string $aktywna): string
 {
     // plik => [nazwa, ikona, wymagane uprawnienie]; zakładki bez uprawnienia nie są pokazywane
@@ -166,6 +189,7 @@ function menuAdmina(string $aktywna): string
         'maile.php' => ['Maile', 'fa-envelope', 'audit.read'],
     ];
     $zakladki = [];
+    // [$nazwa, $ikona, $uprawnienie] w foreach od razu rozpakowuje tablicę na trzy zmienne
     foreach ($wszystkie as $plik => [$nazwa, $ikona, $uprawnienie]) {
         if ($uprawnienie === null || maUprawnienie($uprawnienie)) {
             $zakladki[$plik] = [$nazwa, $ikona];
@@ -184,7 +208,9 @@ function menuAdmina(string $aktywna): string
     return $html . '</nav>';
 }
 
-// Wpis do audit_logs (tabela tylko do dopisywania - pilnują tego triggery).
+// wpis do audit_logs: kto (zalogowany użytkownik), co zrobił, na jakim obiekcie i opis.
+// tabela tylko do dopisywania - triggery w bazie blokują UPDATE i DELETE, więc nawet admin
+// nie zatrze śladów z poziomu aplikacji. opis przycinamy do 1000 znaków (mb_substr nie tnie polskiej litery w pół)
 function zapiszAudyt(string $akcja, string $encja, int $encjaId, string $opis): void
 {
     db()->prepare(
@@ -199,8 +225,9 @@ function zapiszAudyt(string $akcja, string $encja, int $encjaId, string $opis): 
     ]);
 }
 
-// --- Statusy rezerwacji ---
+// --- statusy rezerwacji ---
 
+// kod statusu w bazie => nazwa do wyświetlenia
 const STATUSY_REZERWACJI = [
     'pending' => 'Oczekująca',
     'confirmed' => 'Potwierdzona',
@@ -208,7 +235,8 @@ const STATUSY_REZERWACJI = [
     'cancelled' => 'Anulowana',
 ];
 
-// Dozwolone zmiany statusu. Zrealizowanej i anulowanej wizyty już nie zmieniamy.
+// dozwolone zmiany statusu (prosta maszyna stanów): z danego statusu można przejść tylko do wymienionych.
+// zrealizowanej i anulowanej wizyty już nie zmieniamy, stąd puste listy
 const PRZEJSCIA_STATUSOW = [
     'pending' => ['confirmed', 'cancelled'],
     'confirmed' => ['completed', 'cancelled'],
@@ -216,6 +244,7 @@ const PRZEJSCIA_STATUSOW = [
     'cancelled' => [],
 ];
 
+// kolorowy znaczek ze statusem do tabel; nieznany kod pokazuje się szaro, po prostu jako tekst
 function znaczekStatusu(string $kod): string
 {
     $kolory = [
@@ -228,30 +257,36 @@ function znaczekStatusu(string $kod): string
         . e(STATUSY_REZERWACJI[$kod] ?? $kod) . '</span>';
 }
 
-// Zmiana statusu z zapisem kto i dlaczego - historię dopisuje trigger w bazie.
-// Zwraca komunikat błędu albo null, gdy się udało.
+// zmiana statusu z zapisem kto i dlaczego - historię dopisuje trigger w bazie (z changed_by i change_reason).
+// zwraca komunikat błędu albo null, gdy się udało.
+// całość w transakcji: odczyt statusu, sprawdzenie reguł i zapis są jedną operacją;
+// przy każdym błędzie rollBack zwalnia blokadę i nic nie zostaje zmienione
 function zmienStatusRezerwacji(int $id, string $nowy, string $powod): ?string
 {
     $pdo = db();
     $pdo->beginTransaction();
 
-    // FOR UPDATE - dwie osoby nie zmienią statusu tej samej wizyty jednocześnie
+    // FOR UPDATE blokuje ten wiersz do końca transakcji - druga osoba zmieniająca tę samą wizytę
+    // czeka i potem widzi już nowy status, więc np. nie da się jednocześnie potwierdzić i anulować
     $zapytanie = $pdo->prepare('SELECT status_code, starts_at FROM reservations WHERE id = :id FOR UPDATE');
     $zapytanie->execute(['id' => $id]);
     $wizyta = $zapytanie->fetch();
+    // fetch() zwraca false, gdy nie ma wiersza; false['status_code'] daje null, a ?? zamienia go na false
     $obecny = $wizyta['status_code'] ?? false;
 
     if ($obecny === false) {
         $pdo->rollBack();
         return 'Nie znaleziono rezerwacji.';
     }
+    // in_array z true porównuje ściśle (===), bez luźnych konwersji typów
     if (!in_array($nowy, PRZEJSCIA_STATUSOW[$obecny] ?? [], true)) {
         $pdo->rollBack();
         return 'Nie można zmienić statusu z „' . STATUSY_REZERWACJI[$obecny] . '” na „'
             . (STATUSY_REZERWACJI[$nowy] ?? $nowy) . '”.';
     }
 
-    // ta sama reguła dla inspektora i administratora
+    // ta sama reguła dla inspektora i administratora: zrealizować można dopiero po rozpoczęciu,
+    // a potwierdzić tylko przed terminem (starts_at jest w czasie polskim, tak jak time() po ustawieniu strefy)
     $rozpoczeta = strtotime($wizyta['starts_at']) <= time();
     if ($nowy === 'completed' && !$rozpoczeta) {
         $pdo->rollBack();
@@ -270,17 +305,23 @@ function zmienStatusRezerwacji(int $id, string $nowy, string $powod): ?string
     return null;
 }
 
-// --- Limity bez zapisywania IP ---
+// --- limity bez zapisywania IP ---
 
-// Jednodniowy skrót adresu IP. Bez sekretu z config.php nie da się go odwrócić
-// przez sprawdzenie wszystkich adresów, a następnego dnia ten sam adres ma inny skrót.
+// jednodniowy skrót adresu IP do limitów (formularze bez logowania, reset hasła itp.).
+// hash_hmac to skrót z tajnym kluczem: bez sekretu z config.php nie da się go odwrócić
+// przez przeliczenie wszystkich ~4 mld adresów IPv4, a dopisana data sprawia, że następnego dnia
+// ten sam adres ma inny skrót - nie da się śledzić jednej osoby przez wiele dni.
+// zwraca 32 surowe bajty (ostatni argument true) do kolumny BINARY(32)
 function kluczLimitu(): string
 {
     $config = konfiguracja();
+    // awaryjny sekret z danych bazy, gdyby w config.php zabrakło klucza 'sekret'
     $sekret = $config['sekret'] ?? hash('sha256', $config['password'] . $config['database']);
     return hash_hmac('sha256', ($_SERVER['REMOTE_ADDR'] ?? '') . '|' . date('Y-m-d'), $sekret, true);
 }
 
+// czy z tego adresu było już $maks akcji danego rodzaju w ostatnich $sekund sekundach.
+// $sekund to liczba z kodu strony (typ int), dlatego można ją dokleić do INTERVAL
 function przekroczonyLimit(string $akcja, int $maks, int $sekund): bool
 {
     $zapytanie = db()->prepare(
@@ -291,12 +332,15 @@ function przekroczonyLimit(string $akcja, int $maks, int $sekund): bool
     return (int) $zapytanie->fetchColumn() >= $maks;
 }
 
+// zapisuje jedno wykonanie akcji do licznika limitu
 function zapiszLimit(string $akcja): void
 {
     db()->prepare('INSERT INTO rate_limits (action_code, key_hash) VALUES (:akcja, :klucz)')
         ->execute(['akcja' => $akcja, 'klucz' => kluczLimitu()]);
 
-    // co jakiś czas sprzątanie starych wpisów (także prób logowania sprzed miesiąca)
+    // co jakiś czas sprzątanie starych wpisów (także prób logowania sprzed miesiąca).
+    // średnio raz na 50 zapisów (random_int), żeby nie robić DELETE przy każdym żądaniu i obejść się bez crona;
+    // wpisy starsze niż dzień i tak już nic nie znaczą, bo skrót IP zmienia się codziennie
     if (random_int(1, 50) === 1) {
         db()->exec('DELETE FROM rate_limits WHERE created_at < NOW() - INTERVAL 1 DAY');
         db()->exec('DELETE FROM login_attempts WHERE attempted_at < NOW() - INTERVAL 30 DAY');

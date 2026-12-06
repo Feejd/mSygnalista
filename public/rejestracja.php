@@ -15,6 +15,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         http_response_code(403);
         $bledy['formularz'] = 'Sesja formularza wygasła. Odśwież stronę i spróbuj ponownie.';
     } else {
+        // walidacja wspólna z profilem i panelem admina - zwraca oczyszczone dane i błędy pod nazwami pól
         [$dane, $bledy] = walidujDaneOsobowe([
             'imie' => pole('imie'),
             'nazwisko' => pole('nazwisko'),
@@ -27,6 +28,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $haslo2 = is_string($_POST['haslo2'] ?? null) ? $_POST['haslo2'] : '';
         $bledy += walidujHaslo($haslo, $haslo2);
 
+        // hasło równe adresowi e-mail to pierwsze, co sprawdzi ktoś zgadujący
         if (!isset($bledy['haslo']) && $dane['email'] !== '' && mb_strtolower($haslo) === $dane['email']) {
             $bledy['haslo'] = 'Hasło nie może być takie samo jak adres e-mail.';
         }
@@ -35,6 +37,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $bledy['regulamin'] = 'Musisz zaakceptować zasady korzystania z serwisu.';
         }
 
+        // emailZajety daje czytelny komunikat w typowym przypadku, ale prawdziwą gwarancją jest UNIQUE w bazie -
+        // dwa równoczesne wysłania formularza mogą oba przejść to sprawdzenie, stąd obsługa 23000 niżej
         try {
             if (!isset($bledy['email']) && emailZajety($dane['email'])) {
                 $bledy['email'] = 'Konto z tym adresem e-mail już istnieje.';
@@ -42,6 +46,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             if (!$bledy) {
                 $pdo = db();
+                // konto i rola razem albo wcale - bez transakcji błąd przy drugim INSERT zostawiłby konto bez roli
                 $pdo->beginTransaction();
 
                 $dodaj = $pdo->prepare(
@@ -57,7 +62,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 ]);
                 $noweId = (int) $pdo->lastInsertId();
 
-                // nowe konto zawsze dostaje tylko rolę obywatela
+                // nowe konto zawsze dostaje tylko rolę obywatela. id roli bierzemy z tabeli roles po kodzie
+                // (INSERT ... SELECT), bez wpisywania liczby na sztywno
                 $rola = $pdo->prepare(
                     'INSERT INTO user_roles (user_id, role_id) SELECT :id, id FROM roles WHERE code = :rola'
                 );
@@ -65,17 +71,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 $pdo->commit();
 
+                // logowanie, token i mail dopiero po commit - link idzie tylko do konta, które na pewno się zapisało
                 zalogujUzytkownika($noweId);
                 mailPotwierdzenieEmaila($dane['email'], $dane['imie'], utworzToken($noweId, 'verify_email'));
                 komunikat('sukces', 'Konto zostało założone. Na adres ' . $dane['email'] . ' wysłaliśmy link do potwierdzenia e-maila.');
                 przekieruj('konto/profil.php');
             }
         } catch (PDOException $ex) {
+            // wyjątek mógł polecieć w transakcji (INSERT) albo przed nią (emailZajety) - rollBack tylko w pierwszym przypadku
             if (isset($pdo) && $pdo->inTransaction()) {
                 $pdo->rollBack();
             }
 
-            // 23000 = naruszenie UNIQUE, np. dwa zgłoszenia formularza naraz
+            // 23000 = naruszenie UNIQUE, np. dwa zgłoszenia formularza naraz.
+            // to SQLSTATE dla naruszenia ograniczenia integralności - tutaj praktycznie tylko UNIQUE na email.
+            // getCode() w PDOException zwraca SQLSTATE jako tekst, stąd porównanie z napisem
             if ($ex->getCode() === '23000') {
                 $bledy['email'] = 'Konto z tym adresem e-mail już istnieje.';
             } else {

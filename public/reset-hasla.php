@@ -1,9 +1,13 @@
 <?php
 require_once __DIR__ . '/../includes/init.php';
 header('Cache-Control: no-store');
-// token jest w adresie - przeglądarka nie może go przekazać dalej w nagłówku Referer
+// token jest w adresie - przeglądarka nie może go przekazać dalej w nagłówku Referer.
+// no-referrer nadpisuje same-origin z init.php, więc adres z tokenem nie wychodzi z tej strony nigdzie
 header('Referrer-Policy: no-referrer');
 
+// token przychodzi w GET z linku w mailu, a przy wysyłce formularza w ukrytym polu POST.
+// is_string odrzuca tablice (token[]=...), które inaczej wywołałyby błąd typu.
+// sprawdzToken tylko czyta - zły albo wygasły link od razu odsyła do prośby o nowy
 $token = is_string($_GET['token'] ?? $_POST['token'] ?? null) ? ($_GET['token'] ?? $_POST['token']) : '';
 $userId = sprawdzToken($token, 'reset_password');
 
@@ -27,17 +31,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $pdo = db();
         $pdo->beginTransaction();
 
-        // token zużywany w tej samej transakcji co zmiana hasła - drugie kliknięcie nic nie zrobi
+        // token zużywany w tej samej transakcji co zmiana hasła - drugie kliknięcie nic nie zrobi.
+        // zuzyjToken to UPDATE z warunkiem used_at IS NULL, więc z dwóch równoległych żądań tylko jedno
+        // zmieni wiersz (rowCount = 1). gdyby zapis hasła się nie udał, rollBack przywróci też token
         if (!zuzyjToken($token, 'reset_password')) {
             $pdo->rollBack();
             komunikat('blad', 'Ten link został już użyty. Poproś o nowy.');
             przekieruj('zapomnialem-hasla.php');
         }
+        // PASSWORD_DEFAULT to obecnie bcrypt z losową solą zapisaną w samym hashu
         $pdo->prepare('UPDATE users SET password_hash = :hash WHERE id = :id')
             ->execute(['hash' => password_hash($haslo, PASSWORD_DEFAULT), 'id' => $userId]);
         $pdo->commit();
 
-        // nowe hasło unieważnia wszystkie istniejące sesje (odcisk hasła w aktualnyUzytkownik)
+        // nowe hasło unieważnia wszystkie istniejące sesje (odcisk hasła w aktualnyUzytkownik) -
+        // sesja trzyma HMAC starego hasha, który po zmianie przestaje pasować
         komunikat('sukces', 'Hasło zostało zmienione. Zaloguj się nowym hasłem.');
         przekieruj('logowanie.php');
     }

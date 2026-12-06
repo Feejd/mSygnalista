@@ -1,33 +1,41 @@
 <?php
 require_once __DIR__ . '/../../includes/init.php';
 
-// Panel dla osób z dowolnym uprawnieniem zaplecza (administrator, pracownik obsługi).
+// panel dla osób z dowolnym uprawnieniem zaplecza (administrator, pracownik obsługi).
+// operator ... rozpakowuje tablicę uprawnień na osobne argumenty, wystarczy mieć jedno z nich
 wymagajUprawnienia(...UPRAWNIENIA_PANELU);
 
 $uzytkownik = aktualnyUzytkownik();
 
-// przycisk "Anuluj przeterminowane" - procedura składowana w bazie
+// przycisk "Anuluj przeterminowane" - procedura składowana w bazie.
+// wymaga osobno reservation.manage_all, bo samo wejście do panelu tego nie daje
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     wymagajUprawnienia('reservation.manage_all');
     if (!csrfPoprawny()) {
         bladStrony(403, 'Sesja formularza wygasła. Odśwież stronę i spróbuj ponownie.');
     }
+    // parametru OUT nie odbierzemy wygodnie przez PDO z MySQL, więc procedura wpisuje wynik do zmiennej
+    // sesyjnej @liczba, a czytamy ją osobnym SELECT. działa, bo db() to ciągle to samo połączenie,
+    // a zmienne z @ żyją w obrębie połączenia. closeCursor() zamyka wynik CALL - bez tego następne
+    // zapytanie na tym połączeniu mogłoby skończyć się błędem 2014 (niezamknięty poprzedni wynik)
     $procedura = db()->prepare('CALL sp_anuluj_przeterminowane(:kto, @liczba)');
     $procedura->execute(['kto' => $uzytkownik['id']]);
     $procedura->closeCursor();
     $liczba = (int) db()->query('SELECT @liczba')->fetchColumn();
 
+    // entity_id = 0, bo akcja dotyczy wielu wizyt naraz
     zapiszAudyt('reservation.expire', 'reservations', 0, 'Anulowano przeterminowane wizyty: ' . $liczba);
     komunikat('sukces', $liczba > 0 ? 'Anulowano przeterminowane wizyty: ' . $liczba . '.' : 'Brak przeterminowanych wizyt.');
     przekieruj('admin/index.php');
 }
 
-// liczniki z widoku v_statystyki
+// liczniki z widoku v_statystyki - jeden wiersz, całe liczenie po stronie bazy
 $liczby = db()->query('SELECT * FROM v_statystyki')->fetch();
 $przeterminowane = (int) db()->query(
     "SELECT COUNT(*) FROM reservations WHERE status_code = 'pending' AND starts_at < NOW()"
 )->fetchColumn();
 
+// dzisiejsze wizyty z widoku v_zamowienia (nazwiska zamiast id), aliasy pod nazwy z szablonu
 $dzisiejsze = db()->query(
     "SELECT id, starts_at, ends_at, status_code, usluga,
             klient_imie AS k_imie, klient_nazwisko AS k_nazwisko, inspektor_imie AS i_imie, inspektor_nazwisko AS i_nazwisko
@@ -36,7 +44,9 @@ $dzisiejsze = db()->query(
      ORDER BY starts_at"
 )->fetchAll();
 
-// wykres: wizyty w ostatnich 6 miesiącach (bez anulowanych), także miesiące bez wizyt
+// wykres: wizyty w ostatnich 6 miesiącach (bez anulowanych), także miesiące bez wizyt.
+// GROUP BY miesiac liczy wizyty, a FETCH_KEY_PAIR robi z wyniku tablicę [2026-10 => 5, ...].
+// miesięcy bez wizyt w wyniku nie ma, dlatego pętla niżej buduje wszystkie 6 i wstawia 0 tam, gdzie brak klucza
 $naMiesiac = db()->query(
     "SELECT DATE_FORMAT(starts_at, '%Y-%m') AS miesiac, COUNT(*) AS liczba
      FROM reservations
@@ -49,12 +59,14 @@ $naMiesiac = db()->query(
 $nazwyMiesiecy = ['sty', 'lut', 'mar', 'kwi', 'maj', 'cze', 'lip', 'sie', 'wrz', 'paź', 'lis', 'gru'];
 $wykres = [];
 for ($i = 5; $i >= 0; $i--) {
+    // first day of - bez tego 31 maja minus miesiąc dałoby 1 maja (31 kwietnia nie istnieje), a nie kwiecień
     $data = new DateTimeImmutable('first day of -' . $i . ' month');
     $wykres[] = [
         'nazwa' => $nazwyMiesiecy[(int) $data->format('n') - 1],
         'liczba' => (int) ($naMiesiac[$data->format('Y-m')] ?? 0),
     ];
 }
+// max(1, ...) - przy samych zerach nie dzielimy przez zero, licząc wysokość słupków
 $najwiecej = max(1, ...array_column($wykres, 'liczba'));
 
 $tytul = 'Panel administratora';

@@ -3,9 +3,10 @@ require_once __DIR__ . '/../includes/init.php';
 require_once __DIR__ . '/../includes/zgloszenia.php';
 header('Cache-Control: no-store');
 
-// Zgłoszenie nie wymaga konta. Nie zapisujemy IP ani danych zgłaszającego.
-// Limity liczone są po jednodniowym skrócie IP (rate_limits), a nie w sesji,
-// więc w sesji zalogowanej osoby nie zostaje ślad, że coś zgłaszała.
+// zgłoszenie nie wymaga konta. nie zapisujemy IP ani danych zgłaszającego.
+// limity liczone są po jednodniowym skrócie IP (rate_limits), a nie w sesji,
+// więc w sesji zalogowanej osoby nie zostaje ślad, że coś zgłaszała,
+// a usunięcie ciasteczka nie obchodzi limitu. no-store wyżej, bo strona pokazuje token
 
 const ZGLOSZEN_NA_GODZINE = 3;
 const MIN_WOLNEGO_MIEJSCA = 500 * 1024 * 1024; // poniżej tego nie przyjmujemy załączników
@@ -17,7 +18,8 @@ $dane = ['kategoria' => '', 'tytul' => '', 'opis' => '', 'kiedy' => '', 'gdzie' 
 $bledy = [];
 $bledyPlikow = [];
 
-// token po udanym wysłaniu - pokazywany tylko raz
+// token po udanym wysłaniu - pokazywany tylko raz. po zapisie jest przekierowanie (POST/redirect/GET),
+// więc odświeżenie strony nie wyśle zgłoszenia drugi raz. token przechodzi przez sesję i od razu z niej znika
 $nowyToken = $_SESSION['nowy_token'] ?? null;
 unset($_SESSION['nowy_token']);
 
@@ -31,7 +33,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         'gdzie' => pole('gdzie'),
     ];
 
-    // przy zbyt dużym pliku PHP odrzuca całe żądanie i $_POST jest pusty
+    // kolejność: rozmiar żądania, token CSRF (formularz wysłany z obcej strony w imieniu odwiedzającego
+    // nie ma tokenu z jego sesji), limit zgłoszeń z jednej sieci, dopiero potem walidacja pól.
+    // przy zbyt dużym pliku PHP odrzuca całe żądanie i $_POST jest pusty (razem z tokenem CSRF),
+    // dlatego rozpoznajemy to po niezerowym Content-Length i dajemy konkretny komunikat
     if (empty($_POST) && (int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) {
         $bledy['formularz'] = 'Przesłane pliki są za duże. Każdy plik może mieć najwyżej 10 MB.';
     } elseif (!csrfPoprawny()) {
@@ -41,6 +46,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         http_response_code(429);
         $bledy['formularz'] = 'Z tej sieci wysłano już kilka zgłoszeń w ostatniej godzinie. Spróbuj ponownie później.';
     } else {
+        // kategoria musi być jedną z aktywnych z bazy; in_array z true, bo filter_var daje int albo false
         $kategoriaId = filter_var($dane['kategoria'], FILTER_VALIDATE_INT);
         if (!in_array($kategoriaId, $idKategorii, true)) {
             $bledy['kategoria'] = 'Wybierz rodzaj sprawy.';
@@ -55,6 +61,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $bledy['gdzie'] = 'Miejsce może mieć najwyżej 255 znaków.';
         }
 
+        // datetime-local przychodzi jako np. 2026-10-05T14:30. createFromFormat przyjąłby też 31 listopada
+        // i przestawił datę, dlatego porównujemy wynik z wejściem. ! zeruje pola, których format nie podaje
         $kiedy = null;
         if ($dane['kiedy'] !== '') {
             $data = DateTime::createFromFormat('!Y-m-d\TH:i', $dane['kiedy']);
@@ -67,6 +75,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         [$zalaczniki, $bledyPlikow] = sprawdzZalaczniki($_FILES['zalaczniki'] ?? []);
 
+        // przy kończącym się miejscu na dysku nie przyjmujemy plików, żeby załączniki nie zapchały serwera
         if ($zalaczniki && (int) @disk_free_space(ZALACZNIKI_KATALOG) < MIN_WOLNEGO_MIEJSCA) {
             error_log('Za mało miejsca na załączniki zgłoszeń');
             $bledyPlikow[] = 'Chwilowo nie możemy przyjąć załączników. Wyślij zgłoszenie bez plików albo spróbuj później.';
@@ -77,11 +86,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 ['kategoria' => $kategoriaId, 'tytul' => $dane['tytul'], 'opis' => $dane['opis'], 'kiedy' => $kiedy, 'gdzie' => $dane['gdzie']],
                 $zalaczniki
             );
+            // do limitu liczą się tylko przyjęte zgłoszenia, błędnie wypełniony formularz nie
             zapiszLimit('zgloszenie');
             $_SESSION['nowy_token'] = $token;
             przekieruj('zgloszenie.php');
         }
 
+        // plików nie da się wstawić z powrotem do pola input type=file, przeglądarka na to nie pozwala
         if (!isset($bledy['formularz'])) {
             $bledy['formularz'] = 'Popraw zaznaczone pola. Załączniki trzeba wybrać ponownie.';
         }

@@ -3,6 +3,8 @@ require_once __DIR__ . '/../includes/init.php';
 require_once __DIR__ . '/../includes/zgloszenia.php';
 header('Cache-Control: no-store');
 
+// token wysyłamy POST-em, nie w adresie - w GET trafiłby do historii przeglądarki i logów serwera.
+// limit 20 prób na 10 minut z jednej sieci sprawia, że masowe zgadywanie tokenów nie ma szans
 const SPRAWDZEN_NA_10_MIN = 20;
 
 $blad = '';
@@ -10,7 +12,8 @@ $zgloszenie = null;
 $historia = [];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    // limit po jednodniowym skrócie IP, nie w sesji (usunięcie ciasteczka go nie obchodzi)
+    // limit po jednodniowym skrócie IP, nie w sesji (usunięcie ciasteczka go nie obchodzi).
+    // do limitu liczy się każda próba, także nietrafiona - inaczej zgadujący nie płaciłby za pudła
     if (!csrfPoprawny()) {
         $blad = 'Sesja formularza wygasła. Odśwież stronę i spróbuj ponownie.';
     } elseif (przekroczonyLimit('status', SPRAWDZEN_NA_10_MIN, 600)) {
@@ -20,10 +23,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         zapiszLimit('status');
         $zgloszenie = zgloszeniePoTokenie(pole('token'));
 
+        // jeden komunikat dla każdego nietrafionego tokenu, bez podpowiedzi, co jest nie tak
         if ($zgloszenie === null) {
             $blad = 'Nie znaleziono zgłoszenia o tym tokenie. Sprawdź, czy został wpisany dokładnie.';
         } else {
             // zgłaszający widzi tylko statusy i daty, bez wewnętrznych notatek inspektora
+            // (kolumny reason i changed_by zostają w bazie, nie wybieramy ich)
             $zapytanie = db()->prepare(
                 'SELECT new_status_code, changed_at FROM report_status_history WHERE report_id = :id ORDER BY changed_at, id'
             );
