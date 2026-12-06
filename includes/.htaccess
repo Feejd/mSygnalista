@@ -1,0 +1,3 @@
+# katalog nie jest przeznaczony do otwierania z przegladarki - strona dziala z public/.
+# ta blokada chroni pliki, gdy na serwerze nie da sie ustawic public/ jako katalogu glownego.
+Require all denied

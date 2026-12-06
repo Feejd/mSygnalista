@@ -1,0 +1,5 @@
+# gdy domena wskazuje na katalog projektu zamiast na public/, przekierowujemy ruch do public/
+# (config/, includes/, storage/ itd. maja wlasne .htaccess z "Require all denied").
+# wzorzec pomija adresy juz zaczynajace sie od public/, wiec przepisanie nie zapetla sie
+RewriteEngine On
+RewriteRule ^(?!public/)(.*)$ public/$1 [L]
