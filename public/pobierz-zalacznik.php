@@ -3,7 +3,9 @@ require_once __DIR__ . '/../includes/init.php';
 require_once __DIR__ . '/../includes/zgloszenia.php';
 
 // Załączniki leżą poza katalogiem public - jedyna droga do nich prowadzi przez ten plik.
-wymagajRoli(ROLA_INSPEKTOR, ROLA_ADMIN);
+if (!maRole(ROLA_INSPEKTOR)) {
+    wymagajUprawnienia('report.manage_all');
+}
 
 $id = filter_var($_GET['id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: 0;
 

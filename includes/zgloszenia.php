@@ -192,7 +192,7 @@ function zgloszenieDlaPracownika(int $id): ?array
     if (!$zgloszenie) {
         return null;
     }
-    if (maRole(ROLA_ADMIN)) {
+    if (maUprawnienie('report.manage_all')) {
         return $zgloszenie;
     }
 

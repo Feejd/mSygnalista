@@ -4,7 +4,7 @@ require_once __DIR__ . '/../../includes/poczta.php';
 header('Cache-Control: no-store');
 header('Referrer-Policy: no-referrer');
 
-wymagajRoli(ROLA_ADMIN);
+wymagajUprawnienia('audit.read');
 
 const MAILI_NA_STRONE = 20;
 

@@ -2,7 +2,7 @@
 require_once __DIR__ . '/../../includes/init.php';
 header('Cache-Control: no-store');
 
-wymagajRoli(ROLA_ADMIN);
+wymagajUprawnienia('schedule.manage');
 
 const DNI_TYGODNIA = [1 => 'Poniedziałek', 2 => 'Wtorek', 3 => 'Środa', 4 => 'Czwartek', 5 => 'Piątek', 6 => 'Sobota', 7 => 'Niedziela'];
 const TYPY_NIEOBECNOSCI = ['vacation' => 'Urlop', 'sick_leave' => 'Zwolnienie lekarskie', 'training' => 'Szkolenie', 'other' => 'Inne'];

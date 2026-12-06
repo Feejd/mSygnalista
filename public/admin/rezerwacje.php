@@ -4,7 +4,7 @@ require_once __DIR__ . '/../../includes/poczta.php';
 require_once __DIR__ . '/../../includes/rezerwacje.php';
 header('Cache-Control: no-store');
 
-wymagajRoli(ROLA_ADMIN);
+wymagajUprawnienia('reservation.manage_all');
 
 const NA_STRONE = 15;
 

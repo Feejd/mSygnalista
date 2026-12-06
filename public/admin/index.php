@@ -1,13 +1,14 @@
 <?php
 require_once __DIR__ . '/../../includes/init.php';
 
-// Tylko administrator. Obywatel albo inspektor wpisujący ten adres ręcznie dostaje 403.
-wymagajRoli(ROLA_ADMIN);
+// Panel dla osób z dowolnym uprawnieniem zaplecza (administrator, pracownik obsługi).
+wymagajUprawnienia(...UPRAWNIENIA_PANELU);
 
 $uzytkownik = aktualnyUzytkownik();
 
 // przycisk "Anuluj przeterminowane" - procedura składowana w bazie
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    wymagajUprawnienia('reservation.manage_all');
     if (!csrfPoprawny()) {
         bladStrony(403, 'Sesja formularza wygasła. Odśwież stronę i spróbuj ponownie.');
     }
@@ -86,6 +87,7 @@ require __DIR__ . '/../../includes/header.php';
         <p class="text-xs text-mobiTextMuted">Przychód w tym miesiącu (zrealizowane)</p>
         <p class="text-2xl font-extrabold"><?= e(number_format((float) $liczby['przychod_miesiac'], 2, ',', ' ')) ?> zł</p>
     </div>
+    <?php if (maUprawnienie('reservation.manage_all')): ?>
     <form method="post" action="<?= e(url('admin/index.php')) ?>" class="bg-white border border-gray-200 rounded-3xl p-5 shadow-sm flex flex-wrap items-center justify-between gap-3"
           data-potwierdz="Anulować wszystkie niepotwierdzone wizyty, których termin minął?">
         <?= csrfPole() ?>
@@ -96,6 +98,7 @@ require __DIR__ . '/../../includes/header.php';
         <button type="submit" <?= $przeterminowane === 0 ? 'disabled' : '' ?>
             class="text-sm font-semibold px-4 py-2 rounded-xl border border-gray-200 hover:border-gray-300 disabled:opacity-40">Anuluj przeterminowane</button>
     </form>
+    <?php endif; ?>
 </div>
 
 <section class="bg-white border border-gray-200 rounded-3xl p-5 shadow-sm mb-6" aria-labelledby="wykres-tytul">

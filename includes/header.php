@@ -44,7 +44,7 @@ try {
                     Zaloguj się
                 </a>
             <?php else: ?>
-                <?php if (maRole(ROLA_ADMIN)): ?>
+                <?php if (maDostepDoPanelu()): ?>
                     <a href="<?= e(url('admin/index.php')) ?>" class="text-xs font-semibold text-gray-700 hover:text-mobiRed px-2 py-2">
                         <i aria-hidden="true" class="fa-solid fa-gauge sm:mr-1"></i><span class="hidden sm:inline">Administracja</span>
                     </a>

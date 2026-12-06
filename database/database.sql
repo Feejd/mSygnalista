@@ -559,7 +559,7 @@ SELECT
 START TRANSACTION;
 
 INSERT INTO roles (id,code,name) VALUES
-    (1,'citizen','Obywatel'),(2,'inspector','Inspektor'),(3,'admin','Administrator');
+    (1,'citizen','Obywatel'),(2,'inspector','Inspektor'),(3,'admin','Administrator'),(4,'staff','Pracownik obsługi');
 INSERT INTO permissions (id,code,description) VALUES
     (1,'reservation.create','Rezerwowanie konsultacji dla siebie'),
     (2,'reservation.read_own','Odczyt własnych rezerwacji'),
@@ -574,6 +574,8 @@ INSERT INTO permissions (id,code,description) VALUES
     (11,'audit.read','Odczyt audytu');
 INSERT INTO role_permissions VALUES (1,1),(1,2),(1,3),(2,4),(2,5);
 INSERT INTO role_permissions SELECT 3,id FROM permissions;
+-- pracownik obsługi: oferta, grafik i wszystkie zamówienia, bez kont użytkowników, zgłoszeń i logu
+INSERT INTO role_permissions VALUES (4,6),(4,8),(4,9);
 INSERT INTO users (id,first_name,last_name,email,phone,password_hash,is_active) VALUES
 
     (1,'Alicja','Administratorska','admin@example.test','+48000000001','$2y$10$U.vI48CxvqTFjsEny.GCTOUqIPkGk5dx0Dtz0XaB0D/wGm6CC2HTO',1),
@@ -583,11 +585,12 @@ INSERT INTO users (id,first_name,last_name,email,phone,password_hash,is_active) 
     (5,'Jan','Testowy','klient.jan@example.test','+48000000005','$2y$10$U.vI48CxvqTFjsEny.GCTOUqIPkGk5dx0Dtz0XaB0D/wGm6CC2HTO',1),
     (6,'Maria','Przykładowa','klient.maria@example.test','+48000000006','$2y$10$U.vI48CxvqTFjsEny.GCTOUqIPkGk5dx0Dtz0XaB0D/wGm6CC2HTO',1),
     (7,'Adam','Demonstracyjny','klient.adam@example.test','+48000000007','$2y$10$U.vI48CxvqTFjsEny.GCTOUqIPkGk5dx0Dtz0XaB0D/wGm6CC2HTO',1),
-    (8,'Ola','Nieaktywna','klient.nieaktywny@example.test','+48000000008','$2y$10$U.vI48CxvqTFjsEny.GCTOUqIPkGk5dx0Dtz0XaB0D/wGm6CC2HTO',0);
+    (8,'Ola','Nieaktywna','klient.nieaktywny@example.test','+48000000008','$2y$10$U.vI48CxvqTFjsEny.GCTOUqIPkGk5dx0Dtz0XaB0D/wGm6CC2HTO',0),
+    (9,'Paweł','Obsługowy','pracownik@example.test','+48000000009','$2y$10$U.vI48CxvqTFjsEny.GCTOUqIPkGk5dx0Dtz0XaB0D/wGm6CC2HTO',1);
 
-UPDATE users SET email_verified_at = created_at WHERE id BETWEEN 1 AND 8;
+UPDATE users SET email_verified_at = created_at WHERE id BETWEEN 1 AND 9;
 
-INSERT INTO user_roles VALUES (1,3),(2,2),(3,2),(4,2),(5,1),(6,1),(7,1),(8,1);
+INSERT INTO user_roles VALUES (1,3),(2,2),(3,2),(4,2),(5,1),(6,1),(7,1),(8,1),(9,4);
 INSERT INTO inspectors (id,user_id,employee_number,institution,description) VALUES
     (1,2,'DEMO-PIP-001','Jednostka demonstracyjna PIP','Prawo pracy i bezpieczeństwo zatrudnienia.'),
     (2,3,'DEMO-DR-002','Jednostka demonstracyjna ruchu drogowego','Zgłoszenia drogowe.'),

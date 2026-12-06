@@ -121,7 +121,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-$nazwyRol = [ROLA_OBYWATEL => 'Obywatel', ROLA_INSPEKTOR => 'Inspektor', ROLA_ADMIN => 'Administrator'];
+$nazwyRol = [ROLA_OBYWATEL => 'Obywatel', ROLA_INSPEKTOR => 'Inspektor', ROLA_PRACOWNIK => 'Pracownik obsługi', ROLA_ADMIN => 'Administrator'];
 
 $tytul = 'Moje konto';
 require __DIR__ . '/../../includes/header.php';

@@ -3,7 +3,7 @@ require_once __DIR__ . '/../../includes/init.php';
 require_once __DIR__ . '/../../includes/zgloszenia.php';
 header('Cache-Control: no-store');
 
-wymagajRoli(ROLA_ADMIN);
+wymagajUprawnienia('report.manage_all');
 
 const ZGLOSZEN_NA_STRONE = 20;
 

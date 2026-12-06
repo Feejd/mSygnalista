@@ -2,10 +2,10 @@
 require_once __DIR__ . '/../../includes/init.php';
 header('Cache-Control: no-store');
 
-wymagajRoli(ROLA_ADMIN);
+wymagajUprawnienia('users.manage');
 
 const UZYTKOWNIKOW_NA_STRONE = 20;
-const NAZWY_ROL = [ROLA_OBYWATEL => 'Obywatel', ROLA_INSPEKTOR => 'Inspektor', ROLA_ADMIN => 'Administrator'];
+const NAZWY_ROL = [ROLA_OBYWATEL => 'Obywatel', ROLA_INSPEKTOR => 'Inspektor', ROLA_PRACOWNIK => 'Pracownik obsługi', ROLA_ADMIN => 'Administrator'];
 
 $ja = (int) aktualnyUzytkownik()['id'];
 
@@ -39,23 +39,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         komunikat('sukces', $zablokowany
             ? 'Zablokowano konto ' . $nazwa . '. Użytkownik zostanie wylogowany przy następnym kliknięciu.'
             : 'Odblokowano konto ' . $nazwa . '.');
-    } elseif ($akcja === 'admin') {
-        $maAdmina = db()->prepare(
+    } elseif ($akcja === 'rola' && in_array(pole('rola'), [ROLA_ADMIN, ROLA_PRACOWNIK], true)) {
+        // nadawanie / odbieranie ról zaplecza; uprawnienia każdej roli są w tabeli role_permissions
+        $rola = pole('rola');
+        $maRole = db()->prepare(
             'SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = :id AND r.code = :rola'
         );
-        $maAdmina->execute(['id' => $id, 'rola' => ROLA_ADMIN]);
+        $maRole->execute(['id' => $id, 'rola' => $rola]);
 
-        if ($maAdmina->fetchColumn()) {
+        if ($maRole->fetchColumn()) {
             db()->prepare(
                 'DELETE ur FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = :id AND r.code = :rola'
-            )->execute(['id' => $id, 'rola' => ROLA_ADMIN]);
-            zapiszAudyt('user.role_revoke', 'users', $id, 'Odebranie roli administratora: ' . $nazwa);
-            komunikat('sukces', $nazwa . ' nie jest już administratorem.');
+            )->execute(['id' => $id, 'rola' => $rola]);
+            zapiszAudyt('user.role_revoke', 'users', $id, 'Odebranie roli ' . NAZWY_ROL[$rola] . ': ' . $nazwa);
+            komunikat('sukces', $nazwa . ' nie ma już roli „' . NAZWY_ROL[$rola] . '”.');
         } else {
             db()->prepare('INSERT INTO user_roles (user_id, role_id) SELECT :id, id FROM roles WHERE code = :rola')
-                ->execute(['id' => $id, 'rola' => ROLA_ADMIN]);
-            zapiszAudyt('user.role_grant', 'users', $id, 'Nadanie roli administratora: ' . $nazwa);
-            komunikat('sukces', $nazwa . ' jest teraz administratorem.');
+                ->execute(['id' => $id, 'rola' => $rola]);
+            zapiszAudyt('user.role_grant', 'users', $id, 'Nadanie roli ' . NAZWY_ROL[$rola] . ': ' . $nazwa);
+            komunikat('sukces', $nazwa . ' ma teraz rolę „' . NAZWY_ROL[$rola] . '”.');
         }
     } else {
         bladStrony(400, 'Nieznana operacja.');
@@ -193,16 +195,20 @@ require __DIR__ . '/../../includes/header.php';
                                     <?= (int) $u['is_active'] === 1 ? 'Zablokuj' : 'Odblokuj' ?>
                                 </button>
                             </form>
-                            <form method="post" action="<?= e(url('admin/uzytkownicy.php')) ?>"
-                                data-potwierdz="<?= in_array(ROLA_ADMIN, $role, true) ? 'Odebrać rolę administratora?' : 'Nadać rolę administratora? Ta osoba dostanie pełny dostęp do panelu.' ?>">
-                                <?= csrfPole() ?>
-                                <input type="hidden" name="akcja" value="admin">
-                                <input type="hidden" name="id" value="<?= (int) $u['id'] ?>">
-                                <input type="hidden" name="powrot" value="<?= e($powrot) ?>">
-                                <button type="submit" class="text-xs font-semibold px-3 py-2 rounded-lg border border-gray-200 hover:border-gray-300 whitespace-nowrap">
-                                    <?= in_array(ROLA_ADMIN, $role, true) ? 'Odbierz admina' : 'Nadaj admina' ?>
-                                </button>
-                            </form>
+                            <?php foreach ([ROLA_PRACOWNIK => ['pracownika', 'Dostanie dostęp do oferty, grafiku i zamówień.'], ROLA_ADMIN => ['admina', 'Dostanie pełny dostęp do panelu.']] as $kodRoli => [$krotko, $opis]): ?>
+                                <?php $ma = in_array($kodRoli, $role, true); ?>
+                                <form method="post" action="<?= e(url('admin/uzytkownicy.php')) ?>"
+                                    data-potwierdz="<?= e($ma ? 'Odebrać rolę „' . NAZWY_ROL[$kodRoli] . '”?' : 'Nadać rolę „' . NAZWY_ROL[$kodRoli] . '”? ' . $opis) ?>">
+                                    <?= csrfPole() ?>
+                                    <input type="hidden" name="akcja" value="rola">
+                                    <input type="hidden" name="rola" value="<?= e($kodRoli) ?>">
+                                    <input type="hidden" name="id" value="<?= (int) $u['id'] ?>">
+                                    <input type="hidden" name="powrot" value="<?= e($powrot) ?>">
+                                    <button type="submit" class="text-xs font-semibold px-3 py-2 rounded-lg border border-gray-200 hover:border-gray-300 whitespace-nowrap">
+                                        <?= ($ma ? 'Odbierz ' : 'Nadaj ') . $krotko ?>
+                                    </button>
+                                </form>
+                            <?php endforeach; ?>
                         </div>
                         <?php endif; ?>
                     </td>

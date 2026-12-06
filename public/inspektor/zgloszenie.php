@@ -4,14 +4,16 @@ require_once __DIR__ . '/../../includes/zgloszenia.php';
 header('Cache-Control: no-store');
 
 // Inspektor widzi tylko sprawy przydzielone jemu, administrator wszystkie.
-wymagajRoli(ROLA_INSPEKTOR, ROLA_ADMIN);
+if (!maRole(ROLA_INSPEKTOR)) {
+    wymagajUprawnienia('report.manage_all');
+}
 
 $id = filter_var($_GET['id'] ?? $_POST['id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: 0;
 $z = zgloszenieDlaPracownika($id);
 if ($z === null) {
     bladStrony(404, 'Nie znaleziono zgłoszenia.');
 }
-$jestAdminem = maRole(ROLA_ADMIN);
+$jestAdminem = maUprawnienie('report.manage_all');
 $adres = 'inspektor/zgloszenie.php?id=' . $z['id'];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {

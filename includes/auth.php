@@ -4,6 +4,10 @@
 const ROLA_OBYWATEL = 'citizen';
 const ROLA_INSPEKTOR = 'inspector';
 const ROLA_ADMIN = 'admin';
+const ROLA_PRACOWNIK = 'staff';
+
+// Uprawnienia z tabeli permissions - panel zaplecza pokazuje i wpuszcza według nich, a nie według nazwy roli.
+const UPRAWNIENIA_PANELU = ['catalog.manage', 'users.manage', 'schedule.manage', 'reservation.manage_all', 'report.manage_all', 'audit.read'];
 
 const SESJA_MAX_BEZCZYNNOSC = 30 * 60;  // wylogowanie po 30 min bez aktywności
 const SESJA_ODNOWIENIE_ID = 15 * 60;     // nowy identyfikator sesji co 15 min
@@ -45,6 +49,15 @@ function aktualnyUzytkownik(): ?array
     $role->execute(['id' => $id]);
     $wiersz['roles'] = $role->fetchAll(PDO::FETCH_COLUMN);
 
+    $uprawnienia = db()->prepare(
+        'SELECT DISTINCT p.code FROM permissions p
+         JOIN role_permissions rp ON rp.permission_id = p.id
+         JOIN user_roles ur ON ur.role_id = rp.role_id
+         WHERE ur.user_id = :id'
+    );
+    $uprawnienia->execute(['id' => $id]);
+    $wiersz['uprawnienia'] = $uprawnienia->fetchAll(PDO::FETCH_COLUMN);
+
     $pamiec = ['id' => $id, 'dane' => $wiersz];
     return $wiersz;
 }
@@ -58,6 +71,28 @@ function maRole(string ...$role): bool
 {
     $uzytkownik = aktualnyUzytkownik();
     return $uzytkownik !== null && array_intersect($role, $uzytkownik['roles']) !== [];
+}
+
+function maUprawnienie(string ...$kody): bool
+{
+    $uzytkownik = aktualnyUzytkownik();
+    return $uzytkownik !== null && array_intersect($kody, $uzytkownik['uprawnienia']) !== [];
+}
+
+// Czy użytkownik ma dostęp do jakiejkolwiek części panelu administracyjnego.
+function maDostepDoPanelu(): bool
+{
+    return maUprawnienie(...UPRAWNIENIA_PANELU);
+}
+
+// Kontrola po stronie serwera - wystarczy jedno z podanych uprawnień.
+function wymagajUprawnienia(string ...$kody): void
+{
+    wymagajLogowania();
+
+    if (!maUprawnienie(...$kody)) {
+        bladStrony(403, 'Nie masz uprawnień do tej strony.');
+    }
 }
 
 function wymagajLogowania(): void
@@ -80,7 +115,7 @@ function wymagajRoli(string ...$role): void
 
 function panelUzytkownika(): string
 {
-    if (maRole(ROLA_ADMIN)) {
+    if (maDostepDoPanelu()) {
         return 'admin/index.php';
     }
     if (maRole(ROLA_INSPEKTOR)) {

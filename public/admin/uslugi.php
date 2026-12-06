@@ -2,7 +2,7 @@
 require_once __DIR__ . '/../../includes/init.php';
 header('Cache-Control: no-store');
 
-wymagajRoli(ROLA_ADMIN);
+wymagajUprawnienia('catalog.manage');
 
 function pobierzUsluge(int $id): ?array
 {

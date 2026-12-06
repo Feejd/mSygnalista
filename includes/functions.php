@@ -152,18 +152,25 @@ function cena(string $kwota): string
 // Zakładki na górze każdej strony w admin/.
 function menuAdmina(string $aktywna): string
 {
-    $zakladki = [
-        'index.php' => ['Start', 'fa-gauge'],
-        'kategorie.php' => ['Kategorie', 'fa-folder-tree'],
-        'uslugi.php' => ['Usługi', 'fa-list-check'],
-        'inspektorzy.php' => ['Inspektorzy', 'fa-user-tie'],
-        'harmonogram.php' => ['Harmonogram', 'fa-clock'],
-        'rezerwacje.php' => ['Rezerwacje', 'fa-calendar-days'],
-        'zgloszenia.php' => ['Zgłoszenia', 'fa-file-shield'],
-        'uzytkownicy.php' => ['Użytkownicy', 'fa-users'],
-        'audyt.php' => ['Log', 'fa-clock-rotate-left'],
-        'maile.php' => ['Maile', 'fa-envelope'],
+    // plik => [nazwa, ikona, wymagane uprawnienie]; zakładki bez uprawnienia nie są pokazywane
+    $wszystkie = [
+        'index.php' => ['Start', 'fa-gauge', null],
+        'kategorie.php' => ['Kategorie', 'fa-folder-tree', 'catalog.manage'],
+        'uslugi.php' => ['Usługi', 'fa-list-check', 'catalog.manage'],
+        'inspektorzy.php' => ['Inspektorzy', 'fa-user-tie', 'users.manage'],
+        'harmonogram.php' => ['Harmonogram', 'fa-clock', 'schedule.manage'],
+        'rezerwacje.php' => ['Zamówienia', 'fa-calendar-days', 'reservation.manage_all'],
+        'uzytkownicy.php' => ['Użytkownicy', 'fa-users', 'users.manage'],
+        'zgloszenia.php' => ['Zgłoszenia', 'fa-file-shield', 'report.manage_all'],
+        'audyt.php' => ['Log', 'fa-clock-rotate-left', 'audit.read'],
+        'maile.php' => ['Maile', 'fa-envelope', 'audit.read'],
     ];
+    $zakladki = [];
+    foreach ($wszystkie as $plik => [$nazwa, $ikona, $uprawnienie]) {
+        if ($uprawnienie === null || maUprawnienie($uprawnienie)) {
+            $zakladki[$plik] = [$nazwa, $ikona];
+        }
+    }
 
     $html = '<nav class="flex flex-wrap gap-2 mb-6" aria-label="Panel administratora">';
     foreach ($zakladki as $plik => [$nazwa, $ikona]) {
