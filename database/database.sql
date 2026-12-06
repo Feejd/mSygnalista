@@ -354,7 +354,7 @@ DELIMITER $$
 -- Czy inspektor ma już aktywną wizytę nachodzącą na podany przedział?
 -- Przedziały kolidują, gdy nowy zaczyna się przed końcem istniejącego i kończy po jego początku
 -- (wizyta 10:00-11:00 nie koliduje z 9:00-10:00 ani z 11:00-12:00).
--- Używana w wyzwalaczu trg_reservation_before_insert i w panelu (zarezerwuj() w PHP).
+-- Używana w wyzwalaczach trg_reservation_before_insert i trg_reservation_before_update.
 CREATE FUNCTION fn_termin_zajety(p_inspektor BIGINT UNSIGNED, p_od DATETIME, p_do DATETIME, p_pomin BIGINT UNSIGNED)
 RETURNS BOOLEAN
 READS SQL DATA

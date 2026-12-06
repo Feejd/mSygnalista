@@ -1,0 +1,138 @@
+mSygnalista - sklep z usługami
+Widoki, wyzwalacze, funkcje, procedura i transakcje - do czego i gdzie są użyte
+==============================================================================
+
+Wszystkie obiekty tworzy skrypt database/database.sql (sekcje "FUNKCJE, PROCEDURA
+I WYZWALACZE" oraz "WIDOKI"). Działają na MySQL 8.4 i MariaDB 11.4.
+
+
+1. WIDOKI (VIEW)
+----------------
+
+v_oferta
+  Co robi: aktywne usługi z aktywnych kategorii razem z nazwą kategorii i liczbą
+  aktywnych inspektorów, którzy je prowadzą (0 = usługa chwilowo niedostępna).
+  Gdzie: includes/functions.php, funkcja aktywneUslugi() -> strona public/uslugi.php
+  (oferta z filtrami) i kontrola wyboru usługi przy rezerwacji.
+  Po co: jedno miejsce z regułą "co klient może zamówić" zamiast powtarzania
+  złączeń czterech tabel w kilku plikach.
+
+v_zamowienia
+  Co robi: zamówienia (wizyty) ze wszystkimi nazwami - klient, inspektor, usługa,
+  nazwa statusu - zamiast samych identyfikatorów.
+  Gdzie:
+    - public/konto/rezerwacje.php    - historia zamówień klienta,
+    - public/admin/rezerwacje.php    - lista z filtrami, licznik, szczegóły, eksport CSV,
+    - public/admin/index.php         - wizyty na dziś,
+    - includes/poczta.php            - dane do maila z potwierdzeniem zamówienia.
+  Po co: krótsze zapytania w PHP i identyczne dane w każdym panelu.
+
+v_statystyki
+  Co robi: jeden wiersz z licznikami - klienci, inspektorzy, usługi, zamówienia,
+  wizyty dziś, do potwierdzenia, przychód z bieżącego miesiąca.
+  Gdzie: public/admin/index.php (kafelki na stronie startowej panelu).
+
+
+2. FUNKCJE SKŁADOWANE (FUNCTION)
+--------------------------------
+
+fn_termin_zajety(inspektor, od, do, pomin_id)
+  Co robi: zwraca TRUE, gdy inspektor ma aktywną wizytę nachodzącą na podany
+  przedział. Reguła: nowa wizyta zaczyna się przed końcem istniejącej i kończy po
+  jej początku (wizyta 10:00-11:00 nie koliduje z 9:00-10:00 ani z 11:00-12:00).
+  Gdzie: wyzwalacze trg_reservation_before_insert i trg_reservation_before_update.
+
+fn_wartosc_zamowien(klient)
+  Co robi: suma cen zamówień klienta bez anulowanych.
+  Gdzie:
+    - public/konto/rezerwacje.php  - "Łączna wartość" w historii zamówień klienta,
+    - public/admin/uzytkownicy.php - kolumna "Zamówienia" na liście klientów.
+
+
+3. PROCEDURA SKŁADOWANA (PROCEDURE)
+-----------------------------------
+
+sp_anuluj_przeterminowane(IN kto, OUT liczba)
+  Co robi: anuluje oczekujące wizyty, których termin już minął (nikt ich nie
+  potwierdził), i zwraca ich liczbę. Zmiana statusu trafia do historii przez
+  wyzwalacz trg_reservation_update_history.
+  Gdzie: public/admin/index.php - przycisk "Anuluj przeterminowane"
+  (CALL sp_anuluj_przeterminowane(:kto, @liczba); SELECT @liczba).
+
+
+4. WYZWALACZE (TRIGGER)
+-----------------------
+
+trg_reservation_before_insert (BEFORE INSERT ON reservations)
+  Blokuje zapis wizyty w zajęty termin (SIGNAL SQLSTATE '45000'). To ostatnia
+  linia obrony - działa nawet przy ręcznym INSERT w phpMyAdmin. Aplikacja
+  przechwytuje ten błąd w includes/rezerwacje.php (zarezerwuj()) i pokazuje
+  komunikat "Wybrany termin jest już zajęty".
+
+trg_reservation_before_update (BEFORE UPDATE ON reservations)
+  To samo przy zmianie terminu, inspektora albo przywróceniu anulowanej wizyty.
+
+trg_reservation_insert_history / trg_reservation_update_history (AFTER INSERT/UPDATE)
+  Każda nowa wizyta i każda zmiana statusu dopisuje wiersz do
+  reservation_status_history (kto, kiedy, z jakiego statusu, dlaczego).
+  Historia jest widoczna w szczegółach zamówienia u admina i inspektora.
+
+trg_report_insert_history / trg_report_update_history (AFTER INSERT/UPDATE)
+  Analogiczna historia statusów zgłoszeń (report_status_history) - widoczna
+  dla zgłaszającego w public/status.php i dla inspektora.
+
+trg_*_no_update / trg_*_no_delete (BEFORE UPDATE/DELETE)
+  Na tabelach reservation_status_history, report_status_history i audit_logs.
+  Zabraniają edycji i usuwania - historia i log administratora są tylko do
+  dopisywania, więc nie da się "zatrzeć śladów".
+
+trg_users_before_insert / trg_users_before_update (BEFORE INSERT/UPDATE ON users)
+  Zapisują e-mail małymi literami i bez spacji (UNIQUE działa niezależnie od tego,
+  jak ktoś wpisał adres). Przy zmianie adresu zerują email_verified_at - nowy adres
+  trzeba potwierdzić linkiem z maila (public/konto/profil.php,
+  public/admin/uzytkownicy.php).
+
+
+5. TRANSAKCJE
+-------------
+
+includes/rezerwacje.php, zarezerwuj()
+  Złożenie zamówienia: blokada wiersza inspektora i klienta (SELECT ... FOR UPDATE),
+  ponowne sprawdzenie terminu tuż przed zapisem, INSERT. Dwie osoby klikające ten
+  sam termin w tej samej chwili - zapisze się dokładnie jedna rezerwacja.
+  Przy przełożeniu wizyty: anulowanie starej i zapis nowej w jednej transakcji.
+
+includes/functions.php, zmienStatusRezerwacji()
+  Zmiana statusu z blokadą wiersza (FOR UPDATE) i sprawdzeniem dozwolonego przejścia.
+
+public/rejestracja.php
+  Konto (users) i jego rola (user_roles) zapisywane razem albo wcale.
+
+public/reset-hasla.php
+  Zużycie tokenu i zmiana hasła w jednej transakcji - drugi klik w ten sam link
+  niczego nie zmieni.
+
+includes/auth.php, utworzToken()
+  Unieważnienie starych tokenów i zapis nowego.
+
+includes/zgloszenia.php
+  Zgłoszenie z załącznikami (przy błędzie pliki są usuwane z dysku) oraz zmiana
+  statusu zgłoszenia z blokadą wiersza.
+
+public/admin/uslugi.php, inspektorzy.php, harmonogram.php
+  Usuwanie usługi z przypisaniami, nadanie roli inspektora z przypisaniem usług,
+  usuwanie grafiku z przerwami.
+
+
+6. INNE ROZWIĄZANIA W BAZIE
+---------------------------
+
+- Ograniczenia CHECK (np. czas usługi 5-480 min, cena >= 0, koniec wizyty po
+  początku, dozwolone wartości statusów i typów).
+- Klucze obce, w tym złożony (inspector_id, service_id) -> inspector_services:
+  wizyty nie da się zapisać u inspektora, który nie prowadzi danej usługi.
+- Indeksy pod najczęstsze zapytania (kalendarz inspektora, wizyty klienta,
+  kolejka zgłoszeń, log).
+- Tokeny resetu hasła, potwierdzenia e-maila i zgłoszeń przechowywane wyłącznie
+  jako skróty SHA-256 (account_tokens, reports.token_hash).
+- Hasła jako skróty bcrypt (password_hash w PHP).

@@ -178,3 +178,44 @@ Grafik z danych testowych: inspektorzy pracują pon–pt 8:00–16:00 z przerwą
 | B6 | Pole pliku o nazwie `zalaczniki[0][]` | Zgłoszenie przyjęte bez błędu 500, plik pominięty |
 | B7 | Admin oznacza przyszłą wizytę jako zrealizowaną albo potwierdza miniętą | Odmowa z komunikatem |
 | B8 | Nieistniejący adres, np. `/abc.php` | Strona 404 w wyglądzie aplikacji |
+
+## Sklep – nowe funkcje
+
+Konta testowe i hasło w README. Bez SMTP maile są w panelu admina → **Maile**.
+
+### Konto i maile
+
+| # | Kroki | Oczekiwany wynik |
+|---|---|---|
+| S1 | Rejestracja nowego konta | Mail „Potwierdź adres e-mail”, w nagłówku przypomnienie o potwierdzeniu |
+| S2 | Kliknięcie linku potwierdzającego | „Adres e-mail został potwierdzony”, drugi klik – „nieprawidłowy albo wygasł” |
+| S3 | „Nie pamiętasz hasła?” dla istniejącego i nieistniejącego e-maila | Ten sam komunikat; mail z linkiem tylko dla istniejącego |
+| S4 | Ustawienie nowego hasła z linku | Logowanie nowym hasłem działa, link drugi raz nie działa, inne sesje są wylogowane |
+| S5 | Zmiana e-maila w profilu | Mail z potwierdzeniem na nowy adres, status „niepotwierdzony” |
+| S6 | Złożenie zamówienia, potwierdzenie przez inspektora, anulowanie | Trzy maile: przyjęcie, potwierdzenie, anulowanie |
+
+### Oferta i kalendarz
+
+| # | Kroki | Oczekiwany wynik |
+|---|---|---|
+| S7 | Filtr dnia na niedzielę lub święto | „W tym dniu nie ma wolnych terminów” |
+| S8 | Filtr kategorii + „tylko dostępne” | Tylko usługi z tej kategorii z wolnym terminem |
+| S9 | Kalendarz przy rezerwacji, przełączanie miesięcy | Dni z terminami klikalne z liczbą wolnych godzin, weekendy i święta wyszarzone, nie da się przejść poza zakres rezerwacji |
+
+### Uprawnienia zaplecza
+
+| # | Kroki | Oczekiwany wynik |
+|---|---|---|
+| S10 | Pracownik obsługi otwiera panel | Zakładki: Start, Kategorie, Usługi, Harmonogram, Zamówienia |
+| S11 | Pracownik obsługi wpisuje `admin/uzytkownicy.php`, `admin/audyt.php`, `admin/maile.php` | 403 |
+| S12 | Admin nadaje klientowi rolę pracownika | Klient widzi link „Administracja” i zakładki pracownika |
+| S13 | Admin edytuje dane klienta (zajęty e-mail, potem poprawny) | Błąd przy zajętym, zapis i wpis w logu przy poprawnym |
+
+### Baza danych
+
+| # | Kroki | Oczekiwany wynik |
+|---|---|---|
+| S14 | W phpMyAdmin ręczny `INSERT` wizyty nachodzącej na istniejącą | Błąd `Termin jest juz zajety` (wyzwalacz) |
+| S15 | `SELECT * FROM v_statystyki;` i `SELECT fn_wartosc_zamowien(5);` | Liczniki i suma zamówień klienta |
+| S16 | Przycisk „Anuluj przeterminowane” w panelu | Procedura anuluje niepotwierdzone wizyty po terminie, wpis w historii |
+| S17 | `UPDATE reservation_status_history ...` albo `DELETE FROM audit_logs ...` | Błąd – historia tylko do dopisywania |
