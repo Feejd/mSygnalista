@@ -6,27 +6,33 @@ wymagajRoli(ROLA_ADMIN);
 
 $uzytkownik = aktualnyUzytkownik();
 
-$liczby = db()->query(
-    "SELECT
-        (SELECT COUNT(*) FROM users u JOIN user_roles ur ON ur.user_id = u.id JOIN roles r ON r.id = ur.role_id
-            WHERE r.code = 'citizen') AS obywatele,
-        (SELECT COUNT(*) FROM inspectors WHERE is_active = 1) AS inspektorzy,
-        (SELECT COUNT(*) FROM services WHERE is_active = 1) AS uslugi,
-        (SELECT COUNT(*) FROM reservations) AS rezerwacje,
-        (SELECT COUNT(*) FROM reservations WHERE DATE(starts_at) = CURDATE() AND status_code <> 'cancelled') AS dzisiaj,
-        (SELECT COUNT(*) FROM reservations WHERE status_code = 'pending' AND starts_at >= NOW()) AS do_potwierdzenia"
-)->fetch();
+// przycisk "Anuluj przeterminowane" - procedura składowana w bazie
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (!csrfPoprawny()) {
+        bladStrony(403, 'Sesja formularza wygasła. Odśwież stronę i spróbuj ponownie.');
+    }
+    $procedura = db()->prepare('CALL sp_anuluj_przeterminowane(:kto, @liczba)');
+    $procedura->execute(['kto' => $uzytkownik['id']]);
+    $procedura->closeCursor();
+    $liczba = (int) db()->query('SELECT @liczba')->fetchColumn();
+
+    zapiszAudyt('reservation.expire', 'reservations', 0, 'Anulowano przeterminowane wizyty: ' . $liczba);
+    komunikat('sukces', $liczba > 0 ? 'Anulowano przeterminowane wizyty: ' . $liczba . '.' : 'Brak przeterminowanych wizyt.');
+    przekieruj('admin/index.php');
+}
+
+// liczniki z widoku v_statystyki
+$liczby = db()->query('SELECT * FROM v_statystyki')->fetch();
+$przeterminowane = (int) db()->query(
+    "SELECT COUNT(*) FROM reservations WHERE status_code = 'pending' AND starts_at < NOW()"
+)->fetchColumn();
 
 $dzisiejsze = db()->query(
-    "SELECT r.id, r.starts_at, r.ends_at, r.status_code, s.name AS usluga,
-            k.first_name AS k_imie, k.last_name AS k_nazwisko, iu.first_name AS i_imie, iu.last_name AS i_nazwisko
-     FROM reservations r
-     JOIN services s ON s.id = r.service_id
-     JOIN users k ON k.id = r.client_id
-     JOIN inspectors i ON i.id = r.inspector_id
-     JOIN users iu ON iu.id = i.user_id
-     WHERE DATE(r.starts_at) = CURDATE()
-     ORDER BY r.starts_at"
+    "SELECT id, starts_at, ends_at, status_code, usluga,
+            klient_imie AS k_imie, klient_nazwisko AS k_nazwisko, inspektor_imie AS i_imie, inspektor_nazwisko AS i_nazwisko
+     FROM v_zamowienia
+     WHERE DATE(starts_at) = CURDATE()
+     ORDER BY starts_at"
 )->fetchAll();
 
 // wykres: wizyty w ostatnich 6 miesiącach (bez anulowanych), także miesiące bez wizyt
@@ -60,10 +66,10 @@ require __DIR__ . '/../../includes/header.php';
 
 <div class="grid grid-cols-2 sm:grid-cols-3 gap-4 mb-6">
     <?php foreach ([
-        ['Obywatele', $liczby['obywatele'], 'fa-users'],
+        ['Klienci', $liczby['klienci'], 'fa-users'],
         ['Inspektorzy', $liczby['inspektorzy'], 'fa-user-tie'],
         ['Usługi', $liczby['uslugi'], 'fa-list-check'],
-        ['Rezerwacje', $liczby['rezerwacje'], 'fa-calendar-days'],
+        ['Zamówienia', $liczby['zamowienia'], 'fa-calendar-days'],
         ['Wizyty dzisiaj', $liczby['dzisiaj'], 'fa-calendar-day'],
         ['Do potwierdzenia', $liczby['do_potwierdzenia'], 'fa-hourglass-half'],
     ] as [$nazwa, $liczba, $ikona]): ?>
@@ -73,6 +79,23 @@ require __DIR__ . '/../../includes/header.php';
             <p class="text-xs text-mobiTextMuted"><?= e($nazwa) ?></p>
         </div>
     <?php endforeach; ?>
+</div>
+
+<div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
+    <div class="bg-white border border-gray-200 rounded-3xl p-5 shadow-sm">
+        <p class="text-xs text-mobiTextMuted">Przychód w tym miesiącu (zrealizowane)</p>
+        <p class="text-2xl font-extrabold"><?= e(number_format((float) $liczby['przychod_miesiac'], 2, ',', ' ')) ?> zł</p>
+    </div>
+    <form method="post" action="<?= e(url('admin/index.php')) ?>" class="bg-white border border-gray-200 rounded-3xl p-5 shadow-sm flex flex-wrap items-center justify-between gap-3"
+          data-potwierdz="Anulować wszystkie niepotwierdzone wizyty, których termin minął?">
+        <?= csrfPole() ?>
+        <div>
+            <p class="text-xs text-mobiTextMuted">Niepotwierdzone wizyty po terminie</p>
+            <p class="text-2xl font-extrabold"><?= $przeterminowane ?></p>
+        </div>
+        <button type="submit" <?= $przeterminowane === 0 ? 'disabled' : '' ?>
+            class="text-sm font-semibold px-4 py-2 rounded-xl border border-gray-200 hover:border-gray-300 disabled:opacity-40">Anuluj przeterminowane</button>
+    </form>
 </div>
 
 <section class="bg-white border border-gray-200 rounded-3xl p-5 shadow-sm mb-6" aria-labelledby="wykres-tytul">

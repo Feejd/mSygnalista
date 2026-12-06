@@ -115,26 +115,19 @@ function poleFormularza(string $nazwa, string $etykieta, string $wartosc, array 
 
 // --- Oferta ---
 
-// Aktywne usługi z aktywnej kategorii, opcjonalnie tylko z jednej kategorii.
+// Aktywne usługi z aktywnej kategorii (widok v_oferta), opcjonalnie tylko z jednej kategorii.
 // liczba_inspektorow = ilu aktywnych inspektorów wykonuje usługę.
 function aktywneUslugi(?int $kategoriaId = null): array
 {
-    $sql = 'SELECT s.id, s.name, s.description, s.duration_minutes, s.price,
-                   c.id AS category_id, c.name AS category_name,
-                   COUNT(i.id) AS liczba_inspektorow
-            FROM services s
-            JOIN service_categories c ON c.id = s.category_id AND c.is_active = 1
-            LEFT JOIN inspector_services isv ON isv.service_id = s.id AND isv.is_active = 1
-            LEFT JOIN inspectors i ON i.id = isv.inspector_id AND i.is_active = 1
-            WHERE s.is_active = 1';
+    $sql = 'SELECT * FROM v_oferta';
     $parametry = [];
 
     if ($kategoriaId !== null) {
-        $sql .= ' AND c.id = :kategoria';
+        $sql .= ' WHERE category_id = :kategoria';
         $parametry['kategoria'] = $kategoriaId;
     }
 
-    $zapytanie = db()->prepare($sql . ' GROUP BY s.id ORDER BY c.name, s.name');
+    $zapytanie = db()->prepare($sql . ' ORDER BY category_name, name');
     $zapytanie->execute($parametry);
     return $zapytanie->fetchAll();
 }

@@ -231,6 +231,18 @@ function zarezerwuj(int $klientId, int $uslugaId, int $inspektorId, string $data
         $poczatek = $data . ' ' . $godzina . ':00';
         $koniec = $data . ' ' . naGodzine(naMinuty($godzina) + (int) $usluga['duration_minutes']) . ':00';
 
+        if ($przekladanaId !== null) {
+            // najpierw anulowanie starej wizyty, bo wyzwalacz w bazie nie wpuściłby nowej
+            // nachodzącej na nią (przy przesunięciu o kwadrans); wszystko w tej samej transakcji
+            $pdo->prepare(
+                "UPDATE reservations SET status_code = 'cancelled', changed_by = :kto, change_reason = :powod WHERE id = :id"
+            )->execute([
+                'kto' => $klientId,
+                'powod' => 'Przełożona przez klienta na ' . date('d.m.Y', strtotime($data)) . ' ' . $godzina,
+                'id' => $przekladanaId,
+            ]);
+        }
+
         $pdo->prepare(
             'INSERT INTO reservations (client_id, inspector_id, service_id, starts_at, ends_at, price_at_booking,
                                        comment, changed_by, change_reason)
@@ -247,24 +259,16 @@ function zarezerwuj(int $klientId, int $uslugaId, int $inspektorId, string $data
             'powod' => 'Rezerwacja klienta',
         ]);
         $id = (int) $pdo->lastInsertId();
-
-        if ($przekladanaId !== null) {
-            // anulowanie starej wizyty - trigger zapisze to w historii statusów
-            $pdo->prepare(
-                "UPDATE reservations SET status_code = 'cancelled', changed_by = :kto, change_reason = :powod WHERE id = :id"
-            )->execute([
-                'kto' => $klientId,
-                'powod' => 'Przełożona przez klienta na ' . date('d.m.Y', strtotime($data)) . ' ' . $godzina . ' (wizyta #' . $id . ')',
-                'id' => $przekladanaId,
-            ]);
-        }
-
         $pdo->commit();
 
         return [$id, null];
     } catch (Throwable $ex) {
         if ($pdo->inTransaction()) {
             $pdo->rollBack();
+        }
+        // 45000 = SIGNAL z wyzwalacza trg_reservation_before_insert (termin zajęty)
+        if ($ex instanceof PDOException && ($ex->errorInfo[0] ?? '') === '45000') {
+            return [null, 'Wybrany termin jest już zajęty. Wybierz inną godzinę.'];
         }
         throw $ex;
     }

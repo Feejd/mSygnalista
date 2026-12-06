@@ -33,17 +33,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     przekieruj('konto/rezerwacje.php');
 }
 
+// historia zamówień z widoku v_zamowienia
 $wizyty = db()->prepare(
-    'SELECT r.id, r.starts_at, r.ends_at, r.status_code, r.price_at_booking, r.comment,
-            s.name AS usluga, u.first_name, u.last_name, i.institution
-     FROM reservations r
-     JOIN services s ON s.id = r.service_id
-     JOIN inspectors i ON i.id = r.inspector_id
-     JOIN users u ON u.id = i.user_id
-     WHERE r.client_id = :klient
-     ORDER BY r.starts_at'
+    'SELECT id, starts_at, ends_at, status_code, price_at_booking, comment, usluga,
+            inspektor_imie AS first_name, inspektor_nazwisko AS last_name, institution
+     FROM v_zamowienia
+     WHERE client_id = :klient
+     ORDER BY starts_at'
 );
 $wizyty->execute(['klient' => $klientId]);
+
+// łączna wartość zamówień liczona funkcją w bazie (bez anulowanych)
+$wartosc = db()->prepare('SELECT fn_wartosc_zamowien(:klient)');
+$wartosc->execute(['klient' => $klientId]);
+$wartoscZamowien = (string) $wartosc->fetchColumn();
 
 $przyszle = [];
 $zakonczone = [];
@@ -93,7 +96,7 @@ require __DIR__ . '/../../includes/header.php';
 <div class="flex flex-wrap justify-between items-end gap-3 mb-6">
     <div>
         <h1 class="text-2xl sm:text-3xl font-extrabold text-gray-900 mb-1">Moje wizyty</h1>
-        <p class="text-mobiTextMuted">Twoje konsultacje z inspektorami.</p>
+        <p class="text-mobiTextMuted">Historia Twoich zamówień. Łączna wartość: <strong class="text-gray-900"><?= e(cena($wartoscZamowien)) ?></strong></p>
     </div>
     <a href="<?= e(url('uslugi.php')) ?>" class="bg-mobiRed hover:bg-mobiRedDark text-white font-semibold px-5 py-3 rounded-xl text-sm inline-flex items-center gap-2">
         <i aria-hidden="true" class="fa-solid fa-calendar-plus"></i> Umów wizytę

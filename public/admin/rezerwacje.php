@@ -43,15 +43,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 if (isset($_GET['id'])) {
     $id = filter_var($_GET['id'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
     $zapytanie = db()->prepare(
-        'SELECT r.*, s.name AS usluga, s.duration_minutes,
-                k.first_name AS k_imie, k.last_name AS k_nazwisko, k.email AS k_email, k.phone AS k_telefon,
-                iu.first_name AS i_imie, iu.last_name AS i_nazwisko, i.institution
-         FROM reservations r
-         JOIN services s ON s.id = r.service_id
-         JOIN users k ON k.id = r.client_id
-         JOIN inspectors i ON i.id = r.inspector_id
-         JOIN users iu ON iu.id = i.user_id
-         WHERE r.id = :id'
+        'SELECT *, klient_imie AS k_imie, klient_nazwisko AS k_nazwisko, klient_email AS k_email,
+                klient_telefon AS k_telefon, inspektor_imie AS i_imie, inspektor_nazwisko AS i_nazwisko
+         FROM v_zamowienia WHERE id = :id'
     );
     $zapytanie->execute(['id' => $id ?: 0]);
     $r = $zapytanie->fetch();
@@ -190,18 +184,15 @@ if ($filtry['inspektor'] !== null) {
     $parametry['inspektor'] = $filtry['inspektor'];
 }
 if ($filtry['szukaj'] !== '') {
-    $warunki[] = '(CONCAT(k.first_name, \' \', k.last_name) LIKE :szukaj1 OR k.email LIKE :szukaj2)';
+    $warunki[] = '(CONCAT(r.klient_imie, \' \', r.klient_nazwisko) LIKE :szukaj1 OR r.klient_email LIKE :szukaj2)';
     $wzor = '%' . addcslashes($filtry['szukaj'], '%_\\') . '%';
     $parametry['szukaj1'] = $wzor;
     $parametry['szukaj2'] = $wzor;
 }
 
 $gdzie = $warunki ? 'WHERE ' . implode(' AND ', $warunki) : '';
-$zlaczenia = 'FROM reservations r
-              JOIN services s ON s.id = r.service_id
-              JOIN users k ON k.id = r.client_id
-              JOIN inspectors i ON i.id = r.inspector_id
-              JOIN users iu ON iu.id = i.user_id';
+// lista, licznik i eksport korzystają z widoku v_zamowienia (nazwy zamiast identyfikatorów)
+$zlaczenia = 'FROM v_zamowienia r';
 
 // eksport do CSV z tymi samymi filtrami co lista (Excel: średnik i BOM dla polskich znaków)
 if (($_GET['eksport'] ?? '') === 'csv') {
@@ -209,9 +200,9 @@ if (($_GET['eksport'] ?? '') === 'csv') {
     $bezFormuly = fn (string $w): string => preg_match('/^[=+\-@\t\r]/', $w) ? "'" . $w : $w;
 
     $wiersze = db()->prepare(
-        "SELECT r.id, r.starts_at, r.ends_at, r.status_code, r.price_at_booking, s.name AS usluga,
-                CONCAT(k.first_name, ' ', k.last_name) AS klient, k.email,
-                CONCAT(iu.first_name, ' ', iu.last_name) AS inspektor
+        "SELECT r.id, r.starts_at, r.ends_at, r.status_code, r.price_at_booking, r.usluga,
+                CONCAT(r.klient_imie, ' ', r.klient_nazwisko) AS klient, r.klient_email AS email,
+                CONCAT(r.inspektor_imie, ' ', r.inspektor_nazwisko) AS inspektor
          $zlaczenia $gdzie
          ORDER BY r.starts_at DESC, r.id DESC"
     );
@@ -245,9 +236,9 @@ $strona = filter_var($_GET['strona'] ?? 1, FILTER_VALIDATE_INT, ['options' => ['
 $strona = min($strona, $stron);
 
 $lista = db()->prepare(
-    "SELECT r.id, r.starts_at, r.ends_at, r.status_code, r.price_at_booking,
-            s.name AS usluga, k.first_name AS k_imie, k.last_name AS k_nazwisko,
-            iu.first_name AS i_imie, iu.last_name AS i_nazwisko
+    "SELECT r.id, r.starts_at, r.ends_at, r.status_code, r.price_at_booking, r.usluga,
+            r.klient_imie AS k_imie, r.klient_nazwisko AS k_nazwisko,
+            r.inspektor_imie AS i_imie, r.inspektor_nazwisko AS i_nazwisko
      $zlaczenia $gdzie
      ORDER BY r.starts_at DESC, r.id DESC
      LIMIT " . NA_STRONE . ' OFFSET ' . (($strona - 1) * NA_STRONE)

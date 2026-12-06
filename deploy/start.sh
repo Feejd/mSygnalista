@@ -41,13 +41,15 @@ if [ ! -f /var/www/html/config/config.php ]; then
     HASLO=$(php -r 'echo bin2hex(random_bytes(16));')
     SEKRET=$(php -r 'echo bin2hex(random_bytes(32));')
 
+    # database.sql nie zakłada bazy (na hostingu robi się to w panelu), więc tworzymy ją tutaj
     if ! mysql -e "USE msygnalista" 2>/dev/null; then
-        mysql < /var/www/html/database/database.sql
+        mysql -e "CREATE DATABASE msygnalista CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+        mysql msygnalista < /var/www/html/database/database.sql
     fi
 
     mysql -e "CREATE USER IF NOT EXISTS 'msygnalista'@'127.0.0.1' IDENTIFIED BY '$HASLO';
               ALTER USER 'msygnalista'@'127.0.0.1' IDENTIFIED BY '$HASLO';
-              GRANT SELECT, INSERT, UPDATE, DELETE ON msygnalista.* TO 'msygnalista'@'127.0.0.1';"
+              GRANT SELECT, INSERT, UPDATE, DELETE, EXECUTE ON msygnalista.* TO 'msygnalista'@'127.0.0.1';"
 
     cat > /var/www/html/config/config.php <<CFG
 <?php

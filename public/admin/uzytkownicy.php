@@ -96,7 +96,8 @@ $strona = min($strona, $stron);
 $lista = db()->prepare(
     "SELECT u.id, u.first_name, u.last_name, u.email, u.phone, u.is_active, u.created_at,
             GROUP_CONCAT(r.code ORDER BY r.id) AS role,
-            (SELECT COUNT(*) FROM reservations rz WHERE rz.client_id = u.id) AS rezerwacje
+            (SELECT COUNT(*) FROM reservations rz WHERE rz.client_id = u.id) AS rezerwacje,
+            fn_wartosc_zamowien(u.id) AS wartosc
      FROM users u
      LEFT JOIN user_roles ur ON ur.user_id = u.id
      LEFT JOIN roles r ON r.id = ur.role_id
@@ -152,7 +153,7 @@ require __DIR__ . '/../../includes/header.php';
                 <tr>
                     <th scope="col" class="px-5 py-3 min-w-[11rem]">Użytkownik</th>
                     <th scope="col" class="px-5 py-3 hidden md:table-cell">Role</th>
-                    <th scope="col" class="px-5 py-3 hidden sm:table-cell">Wizyty</th>
+                    <th scope="col" class="px-5 py-3 hidden sm:table-cell">Zamówienia</th>
                     <th scope="col" class="px-5 py-3">Status</th>
                     <th scope="col" class="px-5 py-3 text-right">Akcje</th>
                 </tr>
@@ -171,7 +172,7 @@ require __DIR__ . '/../../includes/header.php';
                         <p class="text-xs text-mobiTextMuted md:hidden"><?= e($nazwyRol) ?></p>
                     </td>
                     <td class="px-5 py-4 hidden md:table-cell text-xs"><?= e($nazwyRol) ?></td>
-                    <td class="px-5 py-4 hidden sm:table-cell"><?= (int) $u['rezerwacje'] ?></td>
+                    <td class="px-5 py-4 hidden sm:table-cell whitespace-nowrap"><?= (int) $u['rezerwacje'] ?><span class="block text-xs text-mobiTextMuted"><?= e(cena($u['wartosc'])) ?></span></td>
                     <td class="px-5 py-4">
                         <?php if ((int) $u['is_active'] === 1): ?>
                             <span class="text-xs font-semibold bg-emerald-50 text-emerald-700 px-2 py-1 rounded-lg">Aktywne</span>
