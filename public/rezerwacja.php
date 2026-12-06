@@ -197,22 +197,59 @@ require __DIR__ . '/../includes/header.php';
         </p>
         <h2 id="krok-tytul" class="text-lg font-bold text-gray-900 mb-4">Wybierz dzień i godzinę</h2>
 
-        <div class="flex gap-2 overflow-x-auto pb-2 mb-4" aria-label="Najbliższe dni">
-            <?php for ($d = 0; $d < 14; $d++): ?>
-                <?php
-                $dzien = date('Y-m-d', strtotime("+$d days"));
-                $ile = count(wolneGodziny($inspektorId, $dzien, (int) $usluga['duration_minutes'], $klientId, $przelozId));
-                $aktywny = $dzien === $data;
-                ?>
-                <a href="<?= e(adresKroku(['usluga' => $uslugaId, 'inspektor' => $inspektorId, 'data' => $dzien])) ?>"
-                   data-dzien="<?= e($dzien) ?>"
-                   class="shrink-0 w-16 text-center rounded-2xl border px-2 py-2 transition <?= $aktywny ? 'bg-mobiRed text-white border-mobiRed' : ($ile ? 'bg-white border-gray-200 hover:border-mobiRed' : 'bg-gray-50 border-gray-100 text-gray-400') ?>"
-                   <?= $aktywny ? 'aria-current="date"' : '' ?>>
-                    <span class="block text-xs"><?= e($dniTygodnia[(int) date('N', strtotime($dzien))]) ?></span>
-                    <span class="block text-lg font-extrabold"><?= e(date('j', strtotime($dzien))) ?></span>
-                    <span class="block text-[10px]"><?= $ile ? $ile . ' wolnych' : 'brak' ?></span>
-                </a>
-            <?php endfor; ?>
+        <?php
+        // kalendarz miesięczny: miesiąc z parametru, z wybranej daty albo bieżący
+        $pierwszyMiesiac = date('Y-m');
+        $ostatniMiesiac = date('Y-m', strtotime('+' . REZERWACJA_DNI_DO_PRZODU . ' days'));
+        $miesiac = is_string($_GET['miesiac'] ?? null) && preg_match('/^\d{4}-\d{2}$/', $_GET['miesiac']) ? $_GET['miesiac'] : substr($data ?? date('Y-m-d'), 0, 7);
+        $miesiac = max($pierwszyMiesiac, min($ostatniMiesiac, $miesiac));
+        $poczatekMiesiaca = $miesiac . '-01';
+        $dniWMiesiacu = (int) date('t', strtotime($poczatekMiesiaca));
+        $przesuniecie = (int) date('N', strtotime($poczatekMiesiaca)) - 1;
+        $poprzedni = date('Y-m', strtotime($poczatekMiesiaca . ' -1 month'));
+        $nastepny = date('Y-m', strtotime($poczatekMiesiaca . ' +1 month'));
+        $nazwyMiesiecy = ['styczeń', 'luty', 'marzec', 'kwiecień', 'maj', 'czerwiec', 'lipiec', 'sierpień', 'wrzesień', 'październik', 'listopad', 'grudzień'];
+        $parametryBazowe = ['usluga' => $uslugaId, 'inspektor' => $inspektorId] + ($data !== null ? ['data' => $data] : []);
+        ?>
+        <div class="kalendarz mb-5" aria-label="Kalendarz terminów">
+            <div class="flex items-center justify-between mb-3">
+                <?php if ($miesiac > $pierwszyMiesiac): ?>
+                    <a href="<?= e(adresKroku($parametryBazowe + ['miesiac' => $poprzedni])) ?>" class="px-3 py-2 rounded-xl border border-gray-200 hover:border-gray-300" aria-label="Poprzedni miesiąc">
+                        <i aria-hidden="true" class="fa-solid fa-chevron-left"></i>
+                    </a>
+                <?php else: ?><span class="w-10"></span><?php endif; ?>
+                <h3 class="font-bold capitalize"><?= e($nazwyMiesiecy[(int) substr($miesiac, 5, 2) - 1] . ' ' . substr($miesiac, 0, 4)) ?></h3>
+                <?php if ($miesiac < $ostatniMiesiac): ?>
+                    <a href="<?= e(adresKroku($parametryBazowe + ['miesiac' => $nastepny])) ?>" class="px-3 py-2 rounded-xl border border-gray-200 hover:border-gray-300" aria-label="Następny miesiąc">
+                        <i aria-hidden="true" class="fa-solid fa-chevron-right"></i>
+                    </a>
+                <?php else: ?><span class="w-10"></span><?php endif; ?>
+            </div>
+            <div class="grid grid-cols-7 gap-1 text-center text-xs font-semibold text-mobiTextMuted mb-1">
+                <?php foreach (['pon', 'wt', 'śr', 'czw', 'pt', 'sob', 'nd'] as $d): ?><span><?= $d ?></span><?php endforeach; ?>
+            </div>
+            <div class="grid grid-cols-7 gap-1">
+                <?php for ($i = 0; $i < $przesuniecie; $i++): ?><span></span><?php endfor; ?>
+                <?php for ($nr = 1; $nr <= $dniWMiesiacu; $nr++): ?>
+                    <?php
+                    $dzien = sprintf('%s-%02d', $miesiac, $nr);
+                    // wolneGodziny zwraca pustą listę dla przeszłości i dni poza zakresem rezerwacji
+                    $ile = count(wolneGodziny($inspektorId, $dzien, (int) $usluga['duration_minutes'], $klientId, $przelozId));
+                    $aktywny = $dzien === $data;
+                    ?>
+                    <?php if ($ile > 0): ?>
+                        <a href="<?= e(adresKroku(['usluga' => $uslugaId, 'inspektor' => $inspektorId, 'data' => $dzien, 'miesiac' => $miesiac])) ?>"
+                           class="kalendarz-dzien <?= $aktywny ? 'bg-mobiRed text-white border-mobiRed' : 'bg-white border-gray-200 hover:border-mobiRed' ?>"
+                           <?= $aktywny ? 'aria-current="date"' : '' ?> aria-label="<?= e($nr . ' ' . $nazwyMiesiecy[(int) substr($miesiac, 5, 2) - 1] . ', wolnych terminów: ' . $ile) ?>">
+                            <span class="font-extrabold"><?= $nr ?></span>
+                            <span class="text-[10px] leading-none"><?= $ile ?></span>
+                        </a>
+                    <?php else: ?>
+                        <span class="kalendarz-dzien bg-gray-50 border-gray-100 text-gray-300"><span><?= $nr ?></span></span>
+                    <?php endif; ?>
+                <?php endfor; ?>
+            </div>
+            <p class="text-xs text-mobiTextMuted mt-2">Liczba pod datą to wolne terminy w tym dniu.</p>
         </div>
 
         <form method="get" action="<?= e(url('rezerwacja.php')) ?>" class="flex flex-wrap items-end gap-3 mb-5"

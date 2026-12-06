@@ -9,7 +9,50 @@ const NAZWY_ROL = [ROLA_OBYWATEL => 'Obywatel', ROLA_INSPEKTOR => 'Inspektor', R
 
 $ja = (int) aktualnyUzytkownik()['id'];
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+// edycja danych klienta: uzytkownicy.php?edytuj=ID (formularz nad listą)
+$edytowany = null;
+$daneEdycji = [];
+$bledyEdycji = [];
+$idEdycji = filter_var($_GET['edytuj'] ?? $_POST['edytuj'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: null;
+
+if ($idEdycji !== null) {
+    $zapytanie = db()->prepare('SELECT id, first_name, last_name, email, phone, email_verified_at FROM users WHERE id = :id');
+    $zapytanie->execute(['id' => $idEdycji]);
+    $edytowany = $zapytanie->fetch() ?: null;
+
+    if ($edytowany === null) {
+        bladStrony(404, 'Nie znaleziono użytkownika.');
+    }
+    if ((int) $edytowany['id'] === $ja) {
+        przekieruj('konto/profil.php');
+    }
+    $daneEdycji = ['imie' => $edytowany['first_name'], 'nazwisko' => $edytowany['last_name'],
+        'email' => $edytowany['email'], 'telefon' => $edytowany['phone']];
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && pole('akcja') === 'zapisz' && $edytowany !== null) {
+    if (!csrfPoprawny()) {
+        bladStrony(403, 'Sesja formularza wygasła. Odśwież stronę i spróbuj ponownie.');
+    }
+
+    // ta sama walidacja co przy rejestracji i w profilu
+    [$daneEdycji, $bledyEdycji] = walidujDaneOsobowe([
+        'imie' => pole('imie'), 'nazwisko' => pole('nazwisko'), 'email' => pole('email'), 'telefon' => pole('telefon'),
+    ]);
+    if (!isset($bledyEdycji['email']) && emailZajety($daneEdycji['email'], (int) $edytowany['id'])) {
+        $bledyEdycji['email'] = 'Ten adres e-mail jest już używany przez inne konto.';
+    }
+
+    if (!$bledyEdycji) {
+        db()->prepare('UPDATE users SET first_name = :imie, last_name = :nazwisko, email = :email, phone = :telefon WHERE id = :id')
+            ->execute($daneEdycji + ['id' => $edytowany['id']]);
+        zapiszAudyt('user.update', 'users', (int) $edytowany['id'],
+            'Edycja danych konta: ' . $daneEdycji['imie'] . ' ' . $daneEdycji['nazwisko']
+            . ($daneEdycji['email'] !== $edytowany['email'] ? ' (zmiana e-maila z ' . $edytowany['email'] . ')' : ''));
+        komunikat('sukces', 'Zapisano dane konta.' . ($daneEdycji['email'] !== $edytowany['email'] ? ' Nowy adres wymaga ponownego potwierdzenia.' : ''));
+        przekieruj('admin/uzytkownicy.php?szukaj=' . urlencode($daneEdycji['email']));
+    }
+} elseif ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!csrfPoprawny()) {
         bladStrony(403, 'Sesja formularza wygasła. Odśwież stronę i spróbuj ponownie.');
     }
@@ -123,6 +166,33 @@ require __DIR__ . '/../../includes/header.php';
 
 <?= menuAdmina('uzytkownicy.php') ?>
 
+<?php if ($edytowany !== null): ?>
+    <section class="bg-white border border-gray-200 rounded-3xl p-5 sm:p-6 shadow-sm mb-4" aria-labelledby="edycja-tytul">
+        <h2 id="edycja-tytul" class="text-lg font-bold text-gray-900 mb-1">Edycja konta</h2>
+        <p class="text-sm text-mobiTextMuted mb-4">
+            E-mail <?= $edytowany['email_verified_at'] ? 'potwierdzony' : 'niepotwierdzony' ?>.
+            <a href="<?= e(url('admin/rezerwacje.php?szukaj=' . urlencode($edytowany['email']))) ?>" class="text-mobiRed font-semibold">Zamówienia tego klienta →</a>
+        </p>
+        <?php if ($bledyEdycji): ?>
+            <p role="alert" class="komunikat komunikat-blad mb-4">Popraw zaznaczone pola.</p>
+        <?php endif; ?>
+        <form method="post" action="<?= e(url('admin/uzytkownicy.php?edytuj=' . $edytowany['id'])) ?>" class="space-y-5">
+            <?= csrfPole() ?>
+            <input type="hidden" name="akcja" value="zapisz">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                <?= poleFormularza('imie', 'Imię', $daneEdycji['imie'], $bledyEdycji, 'text', 'required maxlength="80"') ?>
+                <?= poleFormularza('nazwisko', 'Nazwisko', $daneEdycji['nazwisko'], $bledyEdycji, 'text', 'required maxlength="100"') ?>
+                <?= poleFormularza('email', 'Adres e-mail', $daneEdycji['email'], $bledyEdycji, 'email', 'required maxlength="254"') ?>
+                <?= poleFormularza('telefon', 'Telefon', $daneEdycji['telefon'], $bledyEdycji, 'tel', 'required maxlength="25"') ?>
+            </div>
+            <div class="flex flex-wrap gap-3">
+                <button type="submit" class="bg-mobiRed hover:bg-mobiRedDark text-white font-semibold px-5 py-3 rounded-xl transition">Zapisz</button>
+                <a href="<?= e(url('admin/uzytkownicy.php')) ?>" class="bg-gray-100 hover:bg-gray-200 text-gray-800 font-semibold px-5 py-3 rounded-xl border border-gray-200">Anuluj</a>
+            </div>
+        </form>
+    </section>
+<?php endif; ?>
+
 <form method="get" action="<?= e(url('admin/uzytkownicy.php')) ?>" class="bg-white border border-gray-200 rounded-3xl p-5 shadow-sm mb-4 flex flex-wrap gap-3 items-end" role="search">
     <div class="flex-1 min-w-[12rem]">
         <label for="szukaj" class="block text-xs font-semibold mb-1">Szukaj</label>
@@ -185,6 +255,7 @@ require __DIR__ . '/../../includes/header.php';
                     <td class="px-5 py-4">
                         <?php if (!$toJa): ?>
                         <div class="flex flex-wrap justify-end gap-2">
+                            <a href="<?= e(url('admin/uzytkownicy.php?edytuj=' . $u['id'])) ?>" class="text-xs font-semibold px-3 py-2 rounded-lg border border-gray-200 hover:border-gray-300">Edytuj</a>
                             <form method="post" action="<?= e(url('admin/uzytkownicy.php')) ?>"
                                 <?= (int) $u['is_active'] === 1 ? 'data-potwierdz="Zablokować konto ' . e($u['first_name'] . ' ' . $u['last_name']) . '?"' : '' ?>>
                                 <?= csrfPole() ?>

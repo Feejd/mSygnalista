@@ -106,3 +106,17 @@ button:focus-visible {
 .wykres-kolumna:hover .wykres-dymek {
     opacity: 1;
 }
+
+/* Kalendarz wyboru terminu */
+.kalendarz-dzien {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    min-height: 3rem;
+    border: 1px solid;
+    border-radius: 0.75rem;
+    font-size: 0.875rem;
+    transition: border-color 0.15s;
+}

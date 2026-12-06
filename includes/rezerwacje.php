@@ -323,3 +323,45 @@ function dozwoloneStatusy(array $wizyta): array
         default => true,
     }));
 }
+
+// --- Dostępność w ofercie (filtry na stronie usług) ---
+
+const DNI_SZUKANIA_TERMINU = 14;
+
+function inspektorzyUslugi(int $uslugaId): array
+{
+    $zapytanie = db()->prepare(
+        'SELECT i.id FROM inspector_services isv
+         JOIN inspectors i ON i.id = isv.inspector_id AND i.is_active = 1
+         JOIN users u ON u.id = i.user_id AND u.is_active = 1
+         WHERE isv.service_id = :id AND isv.is_active = 1'
+    );
+    $zapytanie->execute(['id' => $uslugaId]);
+    return array_map('intval', $zapytanie->fetchAll(PDO::FETCH_COLUMN));
+}
+
+// Najbliższy wolny termin usługi u dowolnego inspektora, szukany od $odDnia przez $dni dni.
+// Zwraca ['data' => 'Y-m-d', 'godzina' => 'H:i'] albo null.
+function najblizszyTermin(int $uslugaId, int $czasTrwania, string $odDnia, int $dni = DNI_SZUKANIA_TERMINU): ?array
+{
+    $inspektorzy = inspektorzyUslugi($uslugaId);
+    if (!$inspektorzy) {
+        return null;
+    }
+
+    for ($d = 0; $d < $dni; $d++) {
+        $dzien = date('Y-m-d', strtotime($odDnia . " +$d days"));
+        $najwczesniej = null;
+
+        foreach ($inspektorzy as $inspektorId) {
+            $wolne = wolneGodziny($inspektorId, $dzien, $czasTrwania);
+            if ($wolne && ($najwczesniej === null || $wolne[0] < $najwczesniej)) {
+                $najwczesniej = $wolne[0];
+            }
+        }
+        if ($najwczesniej !== null) {
+            return ['data' => $dzien, 'godzina' => $najwczesniej];
+        }
+    }
+    return null;
+}
