@@ -138,6 +138,8 @@ erDiagram
     users ||--o{ account_tokens : tokeny
     report_categories ||--o{ reports : rodzaj
     inspectors |o--o{ reports : prowadzi
+    inspectors ||--o{ inspector_report_categories : dziedziny
+    report_categories ||--o{ inspector_report_categories : obsługiwana
     reports ||--o{ report_attachments : załączniki
     reports ||--o{ report_status_history : historia
     users ||--o{ audit_logs : wykonał
@@ -207,6 +209,7 @@ Pełny opis z miejscami użycia w kodzie jest w pliku [`docs/baza-danych-rozwiaz
 | `trg_*_history` | automatyczna historia statusów zamówień i zgłoszeń |
 | `trg_*_no_update/no_delete` | historia i log tylko do dopisywania |
 | `trg_users_before_insert/update` | e-mail małymi literami, ponowne potwierdzenie po zmianie adresu |
+| `trg_report_before_insert` | automatyczny przydział nowego zgłoszenia inspektorowi z danej dziedziny |
 | transakcje | zamówienie, przełożenie, zmiana statusu, rejestracja, reset hasła, zgłoszenie z plikami |
 
 ---
@@ -272,7 +275,7 @@ Hasło do wszystkich kont testowych: `Demo!mSygnalista2026`.
 
 - **Panel inspektora** – liczniki i wizyty na dziś.
 - **Moje wizyty** – dzisiaj / nadchodzące / historia; szczegóły z danymi klienta; potwierdzenie, odwołanie i oznaczenie jako zrealizowana (dopiero po rozpoczęciu wizyty).
-- **Zgłoszenia** – sprawy przydzielone przez administratora, zmiana statusu z informacją dla zgłaszającego.
+- **Zgłoszenia** – sprawy z jego dziedzin (przydzielane automatycznie przy wysłaniu zgłoszenia albo ręcznie przez administratora), zmiana statusu z informacją dla zgłaszającego.
 
 ### Pracownik obsługi
 
@@ -284,11 +287,11 @@ Panel zaplecza z zakładkami: Start, Kategorie, Usługi, Harmonogram, Zamówieni
 |---|---|
 | Start | liczniki, przychód z miesiąca, wykres wizyt, wizyty na dziś, anulowanie przeterminowanych |
 | Kategorie, Usługi | dodawanie, edycja, ukrywanie / wyłączanie, usuwanie (gdy nie ma zależności), cena i czas trwania |
-| Inspektorzy | nadanie roli inspektora kontu, dane, aktywność, przypisanie wielu usług |
+| Inspektorzy | nadanie roli inspektora kontu, dane, aktywność, przypisanie wielu usług i dziedzin zgłoszeń |
 | Harmonogram | godziny pracy, przerwy, urlopy i nieobecności inspektorów |
 | Zamówienia | lista z filtrami (data, status, inspektor, klient), szczegóły, zmiana statusu, historia, eksport CSV |
 | Użytkownicy | wyszukiwanie, edycja danych klienta, blokowanie kont, nadawanie ról pracownika i administratora |
-| Zgłoszenia | wszystkie sprawy, przydział inspektora |
+| Zgłoszenia | wszystkie sprawy, zmiana przydziału inspektora |
 | Log | kto i kiedy zmienił dane |
 | Maile | dziennik wysłanych maili |
 

@@ -39,9 +39,9 @@ Wersja online działa w Cloudflare Containers. Po 30 minutach bez ruchu kontener
 **Zaplecze (zależne od uprawnień)**
 - **administrator** – klienci, kategorie, usługi, inspektorzy (pracownicy), kalendarz pracy, zamówienia, zgłoszenia, log operacji, dziennik maili, role pracowników,
 - **pracownik obsługi** – tylko oferta, kalendarz i zamówienia,
-- **inspektor** – własne wizyty (potwierdzanie, odwoływanie, realizacja) i przydzielone zgłoszenia.
+- **inspektor** – własne wizyty (potwierdzanie, odwoływanie, realizacja) i zgłoszenia ze swoich dziedzin (przydzielane automatycznie).
 
-**Baza danych:** widoki (`v_oferta`, `v_zamowienia`, `v_statystyki`), funkcje (`fn_termin_zajety`, `fn_wartosc_zamowien`), procedura (`sp_anuluj_przeterminowane`), wyzwalacze (blokada podwójnej rezerwacji, historia statusów, log tylko do dopisywania, normalizacja e-maila) i transakcje. Szczegóły z miejscami użycia: [`docs/baza-danych-rozwiazania.txt`](docs/baza-danych-rozwiazania.txt).
+**Baza danych:** widoki (`v_oferta`, `v_zamowienia`, `v_statystyki`), funkcje (`fn_termin_zajety`, `fn_wartosc_zamowien`), procedura (`sp_anuluj_przeterminowane`), wyzwalacze (blokada podwójnej rezerwacji, historia statusów, log tylko do dopisywania, normalizacja e-maila, automatyczny przydział zgłoszeń) i transakcje. Szczegóły z miejscami użycia: [`docs/baza-danych-rozwiazania.txt`](docs/baza-danych-rozwiazania.txt).
 
 **Dodatkowo:** anonimowe zgłoszenia nieprawidłowości z załącznikami i sprawdzanie ich statusu po tokenie.
 

@@ -352,6 +352,18 @@ CREATE TABLE reports (
     CHECK (CHAR_LENGTH(TRIM(change_reason)) > 0)
 ) ENGINE=InnoDB;
 
+-- dziedziny zgłoszeń, którymi zajmuje się inspektor (relacja N:M inspektor - kategoria zgłoszenia).
+-- na tej podstawie wyzwalacz trg_report_before_insert od razu przydziela nowe zgłoszenie.
+-- ON DELETE CASCADE przy kategorii: usunięcie kategorii zabiera jej przypisania, nic więcej od nich nie zależy
+CREATE TABLE inspector_report_categories (
+    inspector_id BIGINT UNSIGNED NOT NULL,
+    category_id SMALLINT UNSIGNED NOT NULL,
+    PRIMARY KEY (inspector_id, category_id),
+    KEY idx_irc_category (category_id),
+    FOREIGN KEY (inspector_id) REFERENCES inspectors(id),
+    FOREIGN KEY (category_id) REFERENCES report_categories(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
 -- załączniki do zgłoszeń. plik leży na dysku poza katalogiem public pod losową nazwą (storage_key),
 -- oryginalna nazwa jest tylko tutaj. sha256 to skrót zawartości z chwili przyjęcia pliku.
 -- CHECK na mime_type powtarza białą listę z PHP, a limit 20 MB jest luźniejszy niż 10 MB w aplikacji.
@@ -558,6 +570,30 @@ BEGIN
     END IF;
 END$$
 
+-- automatyczny przydział nowego zgłoszenia: spośród aktywnych inspektorów z tą dziedziną
+-- (inspector_report_categories) wybieramy tego, który ma najmniej otwartych spraw (new, in_review),
+-- przy remisie tego o niższym id. BEFORE INSERT, bo wartość NEW.assigned_inspector_id można zmienić
+-- tylko przed zapisem wiersza. czytanie tabeli reports w jej własnym wyzwalaczu jest dozwolone
+-- (zabronione byłoby jej modyfikowanie). gdy nikt nie ma tej dziedziny, podzapytanie zwraca NULL
+-- i zgłoszenie czeka na ręczny przydział przez administratora.
+CREATE TRIGGER trg_report_before_insert
+    BEFORE INSERT ON reports FOR EACH ROW
+BEGIN
+    IF NEW.assigned_inspector_id IS NULL THEN
+        SET NEW.assigned_inspector_id = (
+            SELECT i.id
+            FROM inspectors i
+            JOIN inspector_report_categories irc ON irc.inspector_id = i.id AND irc.category_id = NEW.category_id
+            JOIN users u ON u.id = i.user_id AND u.is_active = 1
+            WHERE i.is_active = 1
+            ORDER BY (SELECT COUNT(*) FROM reports r
+                      WHERE r.assigned_inspector_id = i.id AND r.status_code IN ('new', 'in_review')),
+                     i.id
+            LIMIT 1
+        );
+    END IF;
+END$$
+
 -- analogicznie dla zgłoszeń: pierwszy wpis z domyślnym powodem przyjęcia i changed_by = NULL,
 -- bo zgłaszający jest anonimowy.
 CREATE TRIGGER trg_report_insert_history
@@ -733,6 +769,8 @@ INSERT INTO report_categories (id,name,description) VALUES
     (1,'Naruszenie praw pracowniczych','Wynagrodzenie, czas pracy, BHP'),
     (2,'Wykroczenie drogowe','Niebezpieczne zachowania drogowe'),
     (3,'Nieprawidłowości instytucjonalne','Nieprawidłowości w działaniu instytucji');
+-- każdy inspektor demonstracyjny obsługuje zgłoszenia ze swojej dziedziny
+INSERT INTO inspector_report_categories (inspector_id, category_id) VALUES (1,1),(2,2),(3,3);
 INSERT INTO services (id,category_id,name,description,duration_minutes,price,is_active) VALUES
     (1,1,'Podstawy prawa pracy','Omówienie praw i obowiązków pracownika.',30,80.00,1),
     (2,1,'Konsultacja BHP','Omówienie zagrożeń w miejscu pracy.',60,150.00,1),

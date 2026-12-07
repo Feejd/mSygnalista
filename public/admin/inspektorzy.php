@@ -37,10 +37,14 @@ $wszystkieUslugi = db()->query(
      ORDER BY c.name, s.name'
 )->fetchAll();
 $idUslug = array_map('intval', array_column($wszystkieUslugi, 'id'));
+// dziedziny zgłoszeń - na ich podstawie wyzwalacz trg_report_before_insert przydziela nowe zgłoszenia
+$kategorieZgloszen = db()->query('SELECT id, name, is_active FROM report_categories ORDER BY name')->fetchAll();
+$idKategoriiZgloszen = array_map('intval', array_column($kategorieZgloszen, 'id'));
 
 $bledy = [];
 $dane = ['email' => '', 'numer' => '', 'instytucja' => '', 'opis' => ''];
 $wybraneUslugi = [];
+$wybraneDziedziny = [];
 $edytowany = null;
 
 if (isset($_GET['edytuj'])) {
@@ -59,6 +63,9 @@ if (isset($_GET['edytuj'])) {
     $przypisane = db()->prepare('SELECT service_id FROM inspector_services WHERE inspector_id = :id AND is_active = 1');
     $przypisane->execute(['id' => $edytowany['id']]);
     $wybraneUslugi = array_map('intval', $przypisane->fetchAll(PDO::FETCH_COLUMN));
+    $dziedziny = db()->prepare('SELECT category_id FROM inspector_report_categories WHERE inspector_id = :id');
+    $dziedziny->execute(['id' => $edytowany['id']]);
+    $wybraneDziedziny = array_map('intval', $dziedziny->fetchAll(PDO::FETCH_COLUMN));
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -84,6 +91,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         // tylko istniejące usługi, reszta z żądania jest ignorowana
         $zFormularza = is_array($_POST['uslugi'] ?? null) ? $_POST['uslugi'] : [];
         $wybraneUslugi = array_values(array_intersect($idUslug, array_map('intval', $zFormularza)));
+        $zFormularza = is_array($_POST['dziedziny'] ?? null) ? $_POST['dziedziny'] : [];
+        $wybraneDziedziny = array_values(array_intersect($idKategoriiZgloszen, array_map('intval', $zFormularza)));
 
         $bledy = walidujInspektora($dane);
         $uzytkownik = null;
@@ -151,12 +160,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $przypisz->execute(['inspektor' => $id, 'usluga' => $uslugaId]);
                 }
 
+                // dziedziny zgłoszeń można po prostu usunąć i wstawić od nowa - nic innego na nie nie wskazuje,
+                // a już przydzielone zgłoszenia zostają u inspektora (zmiana dotyczy tylko nowych)
+                $pdo->prepare('DELETE FROM inspector_report_categories WHERE inspector_id = :id')->execute(['id' => $id]);
+                $dodajDziedzine = $pdo->prepare(
+                    'INSERT INTO inspector_report_categories (inspector_id, category_id) VALUES (:inspektor, :kategoria)'
+                );
+                foreach ($wybraneDziedziny as $kategoriaId) {
+                    $dodajDziedzine->execute(['inspektor' => $id, 'kategoria' => $kategoriaId]);
+                }
+
                 $nazwisko = $akcja === 'dodaj'
                     ? $uzytkownik['first_name'] . ' ' . $uzytkownik['last_name']
                     : $inspektor['first_name'] . ' ' . $inspektor['last_name'];
                 zapiszAudyt($akcja === 'dodaj' ? 'inspector.create' : 'inspector.update', 'inspectors', $id,
                     ($akcja === 'dodaj' ? 'Nowy inspektor: ' : 'Edycja inspektora: ') . $nazwisko
-                    . ', usługi: ' . (count($wybraneUslugi) ?: 'brak'));
+                    . ', usługi: ' . (count($wybraneUslugi) ?: 'brak') . ', dziedziny zgłoszeń: ' . (count($wybraneDziedziny) ?: 'brak'));
 
                 $pdo->commit();
                 komunikat('sukces', $akcja === 'dodaj' ? 'Dodano inspektora ' . $nazwisko . '.' : 'Zapisano zmiany.');
@@ -243,6 +262,20 @@ require __DIR__ . '/../../includes/header.php';
                             <?= e($u['name']) ?>
                             <span class="block text-xs text-mobiTextMuted"><?= e($u['kategoria']) ?><?= (int) $u['is_active'] === 1 ? '' : ' · wyłączona' ?></span>
                         </span>
+                    </label>
+                <?php endforeach; ?>
+            </div>
+        </fieldset>
+
+        <fieldset>
+            <legend class="block text-sm font-semibold mb-2">Dziedziny zgłoszeń</legend>
+            <p class="text-xs text-mobiTextMuted mb-2">Nowe anonimowe zgłoszenie z zaznaczonej dziedziny trafia automatycznie do inspektora z najmniejszą liczbą otwartych spraw.</p>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <?php foreach ($kategorieZgloszen as $k): ?>
+                    <label class="flex items-start gap-3 text-sm border border-gray-200 rounded-xl px-3 py-2">
+                        <input type="checkbox" name="dziedziny[]" value="<?= (int) $k['id'] ?>" class="mt-1 accent-mobiRed"
+                            <?= in_array((int) $k['id'], $wybraneDziedziny, true) ? 'checked' : '' ?>>
+                        <span><?= e($k['name']) ?><?= (int) $k['is_active'] === 1 ? '' : ' <span class="text-xs text-mobiTextMuted">· wyłączona</span>' ?></span>
                     </label>
                 <?php endforeach; ?>
             </div>

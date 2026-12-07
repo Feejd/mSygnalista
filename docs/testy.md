@@ -164,6 +164,8 @@ Grafik z danych testowych: inspektorzy pracują pon–pt 8:00–16:00 z przerwą
 | ZO5 | Inspektor pobiera załącznik przydzielonej sprawy | Plik identyczny z wysłanym, `Content-Disposition: attachment` |
 | ZO6 | Zamknięcie sprawy bez informacji dla zgłaszającego | Prośba o wpisanie informacji |
 | ZO7 | Zmiana „W trakcie analizy” → „Nowe” | Odmowa |
+| ZO8 | Anonimowe zgłoszenie „Wykroczenie drogowe” | Sprawa od razu na liście `inspektor.drogi@example.test` (wyzwalacz `trg_report_before_insert`) |
+| ZO9 | Admin odznacza inspektorowi wszystkie dziedziny, potem nowe zgłoszenie z tej dziedziny | Sprawa bez przydziału, widoczna w filtrze „bez przydziału” u admina |
 | ZO8 | Zgłaszający sprawdza status po tokenie | Widzi nowy status i informację, nie widzi notatki wewnętrznej |
 
 ## Bezpieczeństwo

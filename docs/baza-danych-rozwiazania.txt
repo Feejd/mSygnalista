@@ -88,6 +88,15 @@ trg_*_no_update / trg_*_no_delete (BEFORE UPDATE/DELETE)
   Zabraniają edycji i usuwania - historia i log administratora są tylko do
   dopisywania, więc nie da się "zatrzeć śladów".
 
+trg_report_before_insert (BEFORE INSERT ON reports)
+  Automatyczny przydział nowego zgłoszenia. Spośród aktywnych inspektorów, którzy
+  mają daną dziedzinę (tabela inspector_report_categories), wybiera tego z najmniejszą
+  liczbą otwartych spraw i wpisuje go do assigned_inspector_id. Dzięki temu zgłoszenie
+  od razu pojawia się w panelu inspektora (public/inspektor/zgloszenia.php).
+  Gdy nikt nie ma tej dziedziny, zgłoszenie czeka na ręczny przydział przez
+  administratora (public/inspektor/zgloszenie.php). Dziedziny inspektora ustawia
+  administrator w public/admin/inspektorzy.php.
+
 trg_users_before_insert / trg_users_before_update (BEFORE INSERT/UPDATE ON users)
   Zapisują e-mail małymi literami i bez spacji (UNIQUE działa niezależnie od tego,
   jak ktoś wpisał adres). Przy zmianie adresu zerują email_verified_at - nowy adres
